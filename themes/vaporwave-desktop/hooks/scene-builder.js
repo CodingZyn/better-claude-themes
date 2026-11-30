@@ -6,8 +6,8 @@
 //
 // Modified from ClaudeFolio's vaporwave-desktop (MIT, see LICENSE) for better-claude-themes:
 // - darker: a dimmer sky and sun, darker window greys, and a dark veil over the whole scene;
-// - calmer: the grid, the starfield and the pointer hold still (they moved by swapping frames,
-//   which reads as jitter); the stars twinkle slowly, and the typing, doodle and paper run slower;
+// - calmer: the grid and the starfield glide slowly and smoothly instead of swapping frames
+//   (which read as jitter), the pointer rests, and the typing, doodle and paper run slower;
 // - the copy dialog shows the context window: one block of its bar per 5 % used, amber from
 //   70 % and red from 90 %, redrawn after each request instead of filling on a loop.
 import { H, W, f, rng, svgDoc } from './lib.js'
@@ -41,6 +41,7 @@ const button = (x, y, w, label) => bevel(x, y, w, 34) + text(x + w / 2, y + 24, 
 
 export function sceneSvg(percent = 0) {
   const used = Math.max(0, Math.min(100, Math.round(percent)))
+  let motionCss = ''
   const rnd = rng(0x9595)
   const defs =
     `<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0e0728"/><stop offset=".45" stop-color="#36124f"/><stop offset=".8" stop-color="#8a2e62"/><stop offset="1" stop-color="#a8604a"/></linearGradient>` +
@@ -61,10 +62,15 @@ export function sceneSvg(percent = 0) {
   let rays = ''
   for (let i = -14; i <= 14; i++) rays += `M800 ${HZ}L${800 + i * 190} ${H}`
   body += `<path d="${rays}" stroke="#ff4ac8" stroke-width="2" stroke-opacity=".7"/>`
-  // The grid holds still: its roll swapped four frames in turn, which reads as jitter.
-  let grid = ''
-  for (let i = 0; i < 9; i++) { const g = i / 9, y = HZ + (H - HZ) * g * g; if (y > HZ + 2) grid += `M0 ${f(y)}H${W}` }
-  body += `<path d="${grid}" stroke="#3ae8ff" stroke-width="2" stroke-opacity=".6"/>`
+  // The grid rolls slowly and smoothly: each line glides from the horizon to the bottom edge
+  // along the same perspective curve, one line spacing every GRID_STEP seconds. Its keyframes
+  // sample the curve; steps land on the shared 0.1 s tick, a pixel or less apart.
+  // Each line's transform attribute is its resting place when motion is reduced.
+  const GRID_STEP = 6, GRID_LINES = 9, GRID_SAMPLES = 12
+  const lineY = (g) => HZ + (H - HZ) * g * g
+  motionCss += `@keyframes roll{` + Array.from({ length: GRID_SAMPLES + 1 }, (_, j) => `${f((j / GRID_SAMPLES) * 100)}%{transform:translateY(${f(lineY(j / GRID_SAMPLES))}px)}`).join('') + `}`
+  const rollSteps = Math.round((GRID_STEP * GRID_LINES) / GRID_SAMPLES / 0.1)
+  body += Array.from({ length: GRID_LINES }, (_, i) => `<path d="M0 0H${W}" transform="translate(0 ${f(lineY(i / GRID_LINES))})" stroke="#3ae8ff" stroke-width="2" stroke-opacity=".6" style="animation:roll ${GRID_STEP * GRID_LINES}s steps(${rollSteps}) -${f(i * GRID_STEP)}s infinite"/>`).join('')
   const palm = (x, s, flip) => `<g transform="translate(${x} ${HZ + 20}) scale(${flip * s} ${s})"><path d="M0 0C6 -80 20 -170 34 -240" fill="none" stroke="#12062c" stroke-width="12"/>` +
     [[-90, -210], [-60, -270], [10, -300], [90, -270], [120, -210], [40, -200]].map(([x2, y2]) => `<path d="M34 -240Q${(34 + x2) / 2} ${Math.min(-240, y2) - 34} ${x2} ${y2}" fill="none" stroke="#12062c" stroke-width="10" stroke-linecap="round"/>`).join('') + `</g>`
   body += palm(150, 1.25, 1) + palm(1470, 1.1, -1)
@@ -106,11 +112,19 @@ export function sceneSvg(percent = 0) {
   const SXw = 940, SYw = 470
   body += win(SXw, SYw, 420, 300, 'Starfield') + bevel(SXw + 14, SYw + 50, 392, 238, '#04040c', true)
   const st = Array.from({ length: 46 }, () => [rnd() * 6.283, rnd()])
-  // The starfield holds still and twinkles slowly: its flight swapped six frames in turn.
-  // Each twinkle steps twice a second, on the half-second beat the rest of the scene keeps.
-  const starRect = ([a, b]) => { const g = b % 1, r = 12 + g * g * 230, s = 2 + g * 5; return `<rect x="${f(1150 + Math.cos(a) * r * 1.3)}" y="${f(639 + Math.sin(a) * r * 0.8)}" width="${f(s)}" height="${f(s)}" fill-opacity="${f(0.35 + g * 0.65)}"/>` }
-  const twinkle = [null, [8, 16, 2.5], [11, 22, 5], [14, 28, 7.5]]
-  body += `<g clip-path="url(#space)" fill="#ffffff">` + twinkle.map((tw, k) => `<g${tw ? ` style="animation:tw ${tw[0]}s steps(${tw[1]}) -${tw[2]}s infinite"` : ''}>` + st.filter((_, i) => i % 4 === k).map(starRect).join('') + `</g>`).join('') + `</g>`
+  // The starfield flies slowly and smoothly: every star glides out from the centre along its own
+  // ray, growing and brightening, one trip every STAR_TRIP seconds, on the shared 0.1 s tick.
+  // The outer scale keeps the original's oval spread; each star's attributes are its resting place.
+  const STAR_TRIP = 24, STAR_SAMPLES = 10
+  const flyAt = (g) => ({ r: 12 + g * g * 230, s: 1 + g * 2.5, o: 0.35 + g * 0.65 })
+  motionCss += `@keyframes fly{` + Array.from({ length: STAR_SAMPLES + 1 }, (_, j) => { const v = flyAt(j / STAR_SAMPLES); return `${f((j / STAR_SAMPLES) * 100)}%{transform:translateX(${f(v.r)}px) scale(${f(v.s)});opacity:${f(v.o)}}` }).join('') + `}`
+  const flySteps = Math.round(STAR_TRIP / STAR_SAMPLES / 0.1)
+  body += `<g clip-path="url(#space)"><g transform="translate(1150 639) scale(1.3 .8)" fill="#ffffff">` + st.map(([a, b]) => {
+    const g = Math.round(b * STAR_TRIP * 10) / (STAR_TRIP * 10), v = flyAt(g)
+    const deg = f((a * 180) / Math.PI)
+    // Counter-rotated, and sized against the oval's stretch, so each star stays an upright square.
+    return `<g transform="rotate(${deg})"><g transform="translate(${f(v.r)} 0) scale(${f(v.s)})" opacity="${f(v.o)}" style="animation:fly ${STAR_TRIP}s steps(${flySteps}) -${f(g * STAR_TRIP)}s infinite"><rect x="-.77" y="-1.25" width="1.54" height="2.5" transform="rotate(${f(-deg)})"/></g></g>`
+  }).join('') + `</g></g>`
 
   // ===== Copy dialog: its bar is the context window, one block per 5 % used. =====
   const DX = 330, DY = 540
@@ -131,7 +145,7 @@ export function sceneSvg(percent = 0) {
   body += `<g transform="translate(718 706)"><path d="M0 0V28L8 21L13 33L18 31L13 19H23Z" fill="#ffffff" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/></g>`
 
   const css =
-    `@keyframes f2{0%{opacity:1}50%{opacity:0}}@keyframes f3{0%{opacity:1}33.333%{opacity:0}}@keyframes f4{0%{opacity:1}25%{opacity:0}}@keyframes tw{0%,100%{opacity:1}50%{opacity:.35}}` + typeCss
+    `@keyframes f2{0%{opacity:1}50%{opacity:0}}@keyframes f3{0%{opacity:1}33.333%{opacity:0}}@keyframes f4{0%{opacity:1}25%{opacity:0}}` + typeCss + motionCss
   // A dark veil over the whole scene keeps white chat text easy to read.
   body += `<rect width="${W}" height="${H}" fill="#07031a" opacity=".45"/>`
   return svgDoc({ defs, css, body })

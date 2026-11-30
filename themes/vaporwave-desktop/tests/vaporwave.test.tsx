@@ -42,11 +42,15 @@ test('the scene stays inside what the engine draws', () => {
   expect(/<image|href|CDATA|&|<!--/.test(svg)).toBe(false)
   expect(svg).toContain('prefers-reduced-motion')
   expect(svg).toContain('fill="#07031a" opacity=".45"')
-  // Calmer: the grid, the starfield and the pointer hold still; nothing swaps frames fast.
+  // Calmer: nothing swaps whole frames fast; the grid and stars glide on the 0.1 s tick.
   for (const gone of ['animation:prog', 'animation:cur', 'animation:f6', 'animation:f4 3.2s', 'animation:f4 .8s']) {
     expect(svg.includes(gone)).toBe(false)
   }
-  expect(svg).toContain('animation:tw 8s steps(16)')
+  expect(svg).toContain('animation:roll 54s steps(45)')
+  expect(svg).toContain('animation:fly 24s steps(24)')
+  expect((svg.match(/animation:roll/g) ?? []).length).toBe(9)
+  expect((svg.match(/animation:fly/g) ?? []).length).toBe(46)
+  // The pointer rests by Cancel.
   expect(svg).toContain('translate(718 706)')
   // Every remaining animation cycle is at least 4 seconds long.
   for (const m of svg.matchAll(/animation:[a-z0-9]+ ([0-9.]+)s/g)) {

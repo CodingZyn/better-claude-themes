@@ -1,11 +1,11 @@
 # Vaporwave Desktop (darker, calmer)
 
-An animated backdrop for the Claude desktop app's Code tab. It shows a 90s computer desktop over a vaporwave sunset: a striped sun, palms and a neon grid. On the desktop, a Paint window doodles, Notepad types a to-do list, and a Starfield screensaver twinkles. The Copying dialog's progress bar shows how full the session's context window is.
+An animated backdrop for the Claude desktop app's Code tab. It shows a 90s computer desktop over a vaporwave sunset: a striped sun, palms and a neon grid. On the desktop, a Paint window doodles, Notepad types a to-do list, and a Starfield screensaver flies. The Copying dialog's progress bar shows how full the session's context window is.
 
 This is a modified copy of [ClaudeFolio's Vaporwave Desktop](https://github.com/claudefoliothemes/claude-code-themes) (MIT). The changes:
 
 - **Darker:** a dimmer sky and sun, darker window greys and paper, a dark veil over the whole scene, and deeper purple panels, so white chat text reads easily.
-- **Calmer:** the neon grid, the starfield and the mouse pointer hold still. They moved by swapping frames, which looks jittery once slowed. The starfield's stars twinkle slowly instead. Notepad types four times slower, the Paint doodle redraws over 32 seconds, and the paper hops every 4 seconds. The `SLOW` constant at the top of `hooks/scene-builder.js` sets the typing pace; 1 is the original.
+- **Calmer:** the neon grid and the starfield glide slowly and smoothly instead of swapping frames, which looked jittery. Each grid line rolls from the horizon to the bottom edge, one line spacing every 6 seconds. Each star flies out from the centre in 24 seconds. Both update ten times a second in steps of a pixel or less. The mouse pointer rests by Cancel. Notepad types four times slower, the Paint doodle redraws over 32 seconds, and the paper hops every 4 seconds. The `SLOW` constant at the top of `hooks/scene-builder.js` sets the typing pace; 1 is the original.
 - **Context window gauge:** the Copying dialog reads "Context window N% full", and its bar fills one block per 5 % used. It turns amber from 70 % and red from 90 %. It updates after each request, not on a timer.
 
 ## Installing
