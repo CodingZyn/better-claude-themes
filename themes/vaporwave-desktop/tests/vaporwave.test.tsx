@@ -1,0 +1,101 @@
+import { expect, test } from 'claude-code/testing'
+
+import { sceneSvg } from '../hooks/scene-builder.js'
+
+const BACKDROP = {
+  plugin: 'vaporwave-desktop',
+  component: 'Backdrop',
+  requestId: 'backdrop',
+  props: { scene: 'vaporwave-desktop', plugin: 'vaporwave-desktop', glass: { blur: 0, tint: '#120a2e', opacity: 0.5 } },
+} as const
+
+// Stands in for the engine beneath the mod: each `$` call it makes is answered here.
+function engine(on: any, percent: { value: number | undefined }, themes: unknown[]) {
+  on('command.register', () => ({ value: { command: 'vaporwave' } }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('theme.set', (_: unknown, e: unknown) => {
+    themes.push(e)
+
+    return { value: { isDrawn: true } }
+  })
+  on('theme.clear', () => ({ value: { isCleared: true } }))
+  on('ui.status', () => ({ value: undefined }))
+  // The mod toasts only when Desktop would refuse to paint its colors.
+  on('ui.toast', (_: unknown, e: unknown) => {
+    throw new Error(`unexpected toast: ${JSON.stringify(e)}`)
+  })
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { tokens: 1, window: 200000, percent: percent.value }, rateLimits: {}, cost: {} },
+  }))
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('turn.complete', () => ({ text: '' }))
+  on('command.run', () => ({ text: '' }))
+}
+
+const blocksIn = (svg: string) => ((svg.split('clip-path="url(#prog)"')[1] ?? '').split('</g>')[0] ?? '').split('<rect').length - 1
+
+test('the scene stays inside what the engine draws', () => {
+  const svg = sceneSvg(35)
+
+  expect(svg.length).toBeLessThan(131072)
+  expect(/<image|href|CDATA|&|<!--/.test(svg)).toBe(false)
+  expect(svg).toContain('prefers-reduced-motion')
+  expect(svg).toContain('fill="#07031a" opacity=".45"')
+  // Calmer: the grid's roll is four times slower than the original 0.8 s.
+  expect(svg).toContain('animation:f4 3.2s')
+  expect(svg.includes('animation:prog')).toBe(false)
+})
+
+test('the copy dialog shows the context window, one block per 5 %', () => {
+  expect(sceneSvg(0)).toContain('Context window 0% full')
+  expect(blocksIn(sceneSvg(0))).toBe(0)
+  expect(blocksIn(sceneSvg(35))).toBe(7)
+  expect(blocksIn(sceneSvg(100))).toBe(20)
+  expect(sceneSvg(50)).toContain('fill="#0a0a82"')
+  expect(sceneSvg(75)).toContain('fill="#b8740c"')
+  expect(sceneSvg(95)).toContain('fill="#a0182a"')
+})
+
+test('the theme is set at start and the bar follows the context window after a request', async ($, on) => {
+  const percent = { value: undefined as number | undefined }
+  const themes: unknown[] = []
+
+  engine(on, percent, themes)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(JSON.stringify(themes[0])).toContain('"scene":"vaporwave-desktop"')
+
+  percent.value = 42
+  await $.turn.complete({ answer: 'done', durationMs: 10, isAborted: false, turnId: 't1', reason: 'end_turn' } as any)
+
+  const ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
+  const svg: any = await ui.find({ type: 'Svg' })
+
+  expect(String(svg?.props?.source)).toContain('Context window 40% full')
+  await ui.unmount()
+})
+
+test('a pinned preview wins until live, and off clears the theme', async ($, on) => {
+  engine(on, { value: 10 }, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'vaporwave', args: '90' } as any)
+
+  const ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
+
+  expect(String(((await ui.find({ type: 'Svg' })) as any)?.props?.source)).toContain('Context window 90% full')
+  await ui.unmount()
+
+  const off: any = await $.command.run({ command: 'vaporwave', args: 'off' } as any)
+
+  expect(String(off.text)).toContain('off')
+})
+
+test('the terminal and editors draw no backdrop', async ($, on) => {
+  engine(on, { value: 0 }, [])
+  for (const surface of ['terminal', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...BACKDROP, surface } as any)
+
+    expect((await ui.find({ type: 'Svg' })) === undefined).toBe(true)
+    await ui.unmount()
+  }
+})

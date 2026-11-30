@@ -1,0 +1,16 @@
+{
+  "name": "earthset",
+  "version": "0.1.0",
+  "description": "Pixel art: an astronaut and a green alien on the moon watch Earth set under a slowly turning galaxy. Earth sinks toward the horizon as the context window fills.",
+  "author": {
+    "name": "CodingZyn",
+    "url": "https://github.com/CodingZyn"
+  },
+  "homepage": "https://github.com/CodingZyn/better-claude-themes",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "keywords": [
+    "theme",
+    "backdrop"
+  ]
+}

@@ -1,0 +1,149 @@
+import { expect, test } from 'claude-code/testing'
+
+import { earthY, sceneSvg, snapPercent } from '../hooks/earth.js'
+import { EARTH } from '../hooks/scenes.js'
+
+const BACKDROP = {
+  plugin: 'earthset',
+  component: 'Backdrop',
+  requestId: 'backdrop',
+  props: { scene: 'earthset', plugin: 'earthset', glass: { blur: 0, tint: "#070712", opacity: 0.3 } },
+} as const
+
+// Stands in for the engine beneath the mod: each `$` call it makes is answered here.
+function engine(on: any, percent: { value: number | undefined }, themes: unknown[]) {
+  on('command.register', () => ({ value: { command: 'earthset' } }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('store.delete', () => ({ value: undefined }))
+  on('theme.set', (_: unknown, e: unknown) => {
+    themes.push(e)
+
+    return { value: { isDrawn: true } }
+  })
+  on('theme.clear', () => ({ value: { isCleared: true } }))
+  on('ui.status', () => ({ value: undefined }))
+  // The mod toasts only when Desktop would refuse to paint its colors.
+  on('ui.toast', (_: unknown, e: unknown) => {
+    throw new Error(`unexpected toast: ${JSON.stringify(e)}`)
+  })
+  on('clock.now', () => ({ value: 1_000_000 }))
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { tokens: 1, window: 200000, percent: percent.value }, rateLimits: {}, cost: {} },
+  }))
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('turn.complete', () => ({ text: '' }))
+  on('command.run', () => ({ text: '' }))
+}
+
+function earthIn(svg: string): number {
+  const match = svg.match(new RegExp(`translate\\(${EARTH.x} (-?\\d+)\\)`))
+
+  return Number(match?.[1])
+}
+
+test('Earth is high at 0 %, meets the horizon at 70 %, nearly set at 100 %', () => {
+  expect(earthY(0)).toBe(EARTH.high)
+  expect(earthY(70)).toBe(EARTH.touch)
+  expect(earthY(100)).toBe(EARTH.set)
+  expect(EARTH.set - EARTH.touch).toBeGreaterThan(1.5 * EARTH.r)
+  for (let p = 0; p < 100; p += 5) {
+    expect(earthY(p + 5)).toBeGreaterThan(earthY(p))
+  }
+  expect(snapPercent(72)).toBe(70)
+  expect(snapPercent(73)).toBe(75)
+  expect(snapPercent(140)).toBe(100)
+})
+
+test('the scene fills its tokens and stays inside what the engine draws', () => {
+  const svg = sceneSvg(50, 123_456)
+
+  expect(svg.includes('__EY__') || svg.includes('__GD__')).toBe(false)
+  expect(svg.length).toBeLessThan(131072)
+  expect(/<image|href|CDATA|&|<!--/.test(svg)).toBe(false)
+  expect(svg.includes('prefers-reduced-motion')).toBe(true)
+  // The dark veil over everything, the crew group, the alien's green, the flag's red.
+  expect(svg).toContain('fill="#03040b" opacity=".32"')
+  expect(svg).toContain('class="cw"')
+  expect(svg).toContain('#7fd463')
+  expect(svg).toContain('#c0283c')
+  // Only the pixel art is left.
+  expect(svg).toContain('shape-rendering="crispEdges"')
+  expect(svg.includes('url(#eocean)')).toBe(false)
+  // The galaxy's delay sits on the half-second beat the stars share.
+  expect(sceneSvg(0, 1_234_567)).toContain('animation-delay:-1234.5s')
+})
+
+test('the theme is set at start and the Earth follows the context window after a request', async ($, on) => {
+  const percent = { value: undefined as number | undefined }
+  const themes: unknown[] = []
+
+  engine(on, percent, themes)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(themes.length).toBe(1)
+  expect(JSON.stringify(themes[0])).toContain('"scene":"earthset"')
+  expect(JSON.stringify(themes[0])).toContain('"opacity":0.3')
+
+  let ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
+  const before = await ui.find({ type: 'Svg' })
+
+  expect(before !== undefined).toBe(true)
+  await ui.unmount()
+
+  percent.value = 72
+  await $.turn.complete({ answer: 'done', durationMs: 10, isAborted: false, turnId: 't1', reason: 'end_turn' } as any)
+
+  ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
+  const after: any = await ui.find({ type: 'Svg' })
+
+  expect(earthIn(String(after?.props?.source))).toBe(Math.round(EARTH.touch / EARTH.pixel) * EARTH.pixel)
+  await ui.unmount()
+})
+
+test('a subagent finishing does not move the Earth', async ($, on) => {
+  const percent = { value: 10 as number | undefined }
+
+  engine(on, percent, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  percent.value = 90
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', agentId: 'a1', reason: 'end_turn' } as any)
+
+  const ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
+  const svg: any = await ui.find({ type: 'Svg' })
+
+  expect(earthIn(String(svg?.props?.source))).toBe(Math.round(earthY(10) / EARTH.pixel) * EARTH.pixel)
+  await ui.unmount()
+})
+
+test('commands pin a preview and turn the theme off', async ($, on) => {
+  const themes: unknown[] = []
+
+  engine(on, { value: 0 }, themes)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  // The old style words now just show the status and help.
+  const old: any = await $.command.run({ command: 'earthset', args: 'vector' } as any)
+
+  expect(String(old.text)).toContain('Earthset commands')
+
+  await $.command.run({ command: 'earthset', args: '85' } as any)
+  const ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
+  const svg: any = await ui.find({ type: 'Svg' })
+
+  expect(earthIn(String(svg?.props?.source))).toBe(Math.round(earthY(85) / EARTH.pixel) * EARTH.pixel)
+  await ui.unmount()
+
+  const off: any = await $.command.run({ command: 'earthset', args: 'off' } as any)
+
+  expect(String(off.text)).toContain('off')
+})
+
+test('the terminal and editors draw no backdrop', async ($, on) => {
+  engine(on, { value: 0 }, [])
+  for (const surface of ['terminal', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...BACKDROP, surface } as any)
+
+    expect((await ui.find({ type: 'Svg' })) === undefined).toBe(true)
+    await ui.unmount()
+  }
+})

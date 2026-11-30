@@ -1,0 +1,5 @@
+.DS_Store
+.claude-plugin/types/
+themes/*/.claude-plugin/types/
+__pycache__/
+*.log

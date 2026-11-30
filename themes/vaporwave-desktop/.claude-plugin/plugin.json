@@ -1,0 +1,16 @@
+{
+  "name": "vaporwave-desktop",
+  "version": "0.2.0",
+  "description": "A darker, calmer 90s vaporwave desktop whose Copying dialog fills as the context window fills. Modified from ClaudeFolio's Vaporwave Desktop.",
+  "author": {
+    "name": "CodingZyn",
+    "url": "https://github.com/CodingZyn"
+  },
+  "homepage": "https://github.com/CodingZyn/better-claude-themes",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "keywords": [
+    "theme",
+    "backdrop"
+  ]
+}

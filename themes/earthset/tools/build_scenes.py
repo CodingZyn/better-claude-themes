@@ -1,0 +1,569 @@
+#!/usr/bin/env python3
+"""Earthset scene builder.
+
+Draws the pixel-art scene and writes it to hooks/scenes.js as an SVG template.
+The hooks module fills in two tokens when it
+draws: __EY__ (the Earth's centre height, from the context window) and __GD__
+(the galaxy's animation delay, so its slow turn carries on across redraws).
+
+    python3 tools/build_scenes.py                 # rebuild hooks/scenes.js
+    python3 tools/build_scenes.py --preview DIR   # also write preview SVGs at 0-100 %
+
+Everything here is original artwork, drawn in code. The layout idea (an astronaut
+on the moon watching Earth; a spiral galaxy in the sky) is inspired by the MIT
+licensed "earthrise" and "galaxy-rise" themes by ClaudeFolio; no files of theirs
+are copied.
+"""
+import json
+import math
+import random
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+W, H = 1600, 1000
+P = 5  # one art pixel, in viewBox units
+
+# Earth: upper right, sets behind the far ridge.
+EARTH_X = 1415
+EARTH_R = 85
+EARTH_HIGH = 235  # centre height at 0 %
+
+# Galaxy: upper left of centre, tilted disc.
+GAL_X, GAL_Y = 700, 300
+GAL_TILT, GAL_SQUASH = -18, 0.58
+
+# The crew sits clear of the app's sidebar (about 260 units at 1280 px wide); the
+# .cw rules below move them further right on narrower windows, where the sides crop.
+ASTRO_X, ASTRO_BASE = 390, 838
+FLAG_X, FLAG_BASE = 610, 822
+LANDER_X, LANDER_BASE = 1430, 912
+
+# A dark veil over the whole scene keeps white text easy to read.
+VEIL = '<rect width="1600" height="1000" fill="#03040b" opacity=".32"/>'
+
+
+# ---------------------------------------------------------------- terrain
+
+def ridge(x):
+    """The far ridge: the horizon the Earth sets behind."""
+    y = 756 + 15 * math.sin(x / 230 + 0.4) + 7 * math.sin(x / 71 + 1.7) + 3 * math.sin(x / 23)
+    y += 26 * math.exp(-(((x - ASTRO_X) / 230) ** 2))  # dips behind the astronaut
+    return y
+
+
+def plain(x):
+    return 812 + 9 * math.sin(x / 190 + 2.2) + 4 * math.sin(x / 47)
+
+
+def near(x):
+    return 900 + 12 * math.sin(x / 260 + 0.9) + 5 * math.sin(x / 61 + 0.3)
+
+
+def earth_touch():
+    """Centre height at which the Earth's lower edge first meets the ridge."""
+    best = 1e9
+    for dx in range(-EARTH_R, EARTH_R + 1):
+        best = min(best, ridge(EARTH_X + dx) - math.sqrt(EARTH_R ** 2 - dx ** 2))
+    return best
+
+
+EARTH_TOUCH = round(earth_touch())
+EARTH_SET = round(EARTH_TOUCH + 1.8 * EARTH_R)  # at 100 %: a thin sliver left
+
+
+def earth_y(percent):
+    """Same mapping as hooks/register.tsx: 0 % high, 70 % touches, 100 % nearly set."""
+    p = max(0.0, min(100.0, percent))
+    if p <= 70:
+        return EARTH_HIGH + (EARTH_TOUCH - EARTH_HIGH) * (p / 70)
+    return EARTH_TOUCH + (EARTH_SET - EARTH_TOUCH) * ((p - 70) / 30)
+
+
+# ---------------------------------------------------------------- helpers
+
+def snap(v):
+    return int(round(v / P)) * P
+
+
+def num(v):
+    s = f"{v:.1f}"
+    return s[:-2] if s.endswith(".0") else s
+
+
+def runs_path(cells, s=P):
+    rows = {}
+    for cx, cy in cells:
+        rows.setdefault(cy, []).append(cx)
+    parts = []
+    for cy in sorted(rows):
+        xs = sorted(set(rows[cy]))
+        start = prev = xs[0]
+        for c in xs[1:] + [None]:
+            if c is not None and c == prev + 1:
+                prev = c
+                continue
+            w = (prev - start + 1) * s
+            parts.append(f"M{start * s} {cy * s}h{w}v{s}h-{w}z")
+            if c is not None:
+                start = prev = c
+    return "".join(parts)
+
+
+def grid_paths(grid, attrs="", s=P):
+    by = {}
+    for cell, color in grid.items():
+        by.setdefault(color, []).append(cell)
+    return "".join(f'<path fill="{c}"{attrs} d="{runs_path(cells, s)}"/>' for c, cells in by.items())
+
+
+def stepped(fn, color):
+    d = f"M0 {H}"
+    last = None
+    run = 0
+    for c in range(W // P):
+        y = snap(fn(c * P + P / 2))
+        if y != last:
+            if run:
+                d += f"h{run}"
+            d += f"V{y}"
+            last, run = y, 0
+        run += P
+    d += f"h{run}V{H}z"
+    return f'<path fill="{color}" d="{d}"/>'
+
+
+def sprite(lines, palette, left, base, grid):
+    """Pastes ASCII art into a cell grid, its bottom row resting on `base`."""
+    rows = len(lines)
+    c0 = left // P
+    r0 = base // P - rows
+    for r, line in enumerate(lines):
+        for c, ch in enumerate(line):
+            if ch in palette:
+                grid[(c0 + c, r0 + r)] = palette[ch]
+
+
+def ellipse_cells(cx, cy, rx, ry):
+    out = []
+    for gy in range(int((cy - ry) // P) - 1, int((cy + ry) // P) + 2):
+        for gx in range(int((cx - rx) // P) - 1, int((cx + rx) // P) + 2):
+            x, y = gx * P + P / 2, gy * P + P / 2
+            if ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1:
+                out.append((gx, gy, (x - cx) / rx, (y - cy) / ry))
+    return out
+
+
+# ---------------------------------------------------------------- shared data
+
+def make_stars():
+    rng = random.Random(7)
+    stars = []
+    while len(stars) < 170:
+        x = rng.uniform(0, W)
+        y = rng.uniform(10, 740)
+        if y > ridge(x) - 18:
+            continue
+        roll = rng.random()
+        kind = "bright" if roll < 0.06 else "mid" if roll < 0.3 else "dim"
+        group = rng.choice([0, 0, 1, 2, 3, 4])
+        color = rng.choice(["#c9d2f0", "#aab5dc", "#f1e5c6", "#b9c7ff", "#d9c8f0"])
+        stars.append((x, y, kind, group, color))
+    return stars
+
+
+def galaxy_points():
+    rng = random.Random(11)
+    pts = []
+
+    def color_for(r):
+        if r < 20:
+            return "#f6e7c4"
+        if r < 42:
+            return "#e6c28f"
+        if r < 80:
+            return "#cf97b9"
+        if r < 140:
+            return "#9f7bcb"
+        if r < 205:
+            return "#7a7fd3"
+        return "#5865b5"
+
+    for arm in range(2):
+        for _ in range(900):
+            t = rng.random() ** 0.9
+            r = 26 + t * 290
+            th = arm * math.pi + 2.35 * math.log(r / 28)
+            spread = 8 + 0.09 * r
+            x = r * math.cos(th) + rng.gauss(0, spread)
+            y = r * math.sin(th) + rng.gauss(0, spread)
+            rr = math.hypot(x, y)
+            c = "#e47fb2" if rng.random() < 0.07 and rr > 60 else color_for(rr)
+            pts.append((x, y, c, rng.uniform(1.0, 2.4)))
+    for _ in range(220):  # faint halo dust
+        r = rng.uniform(40, 330)
+        th = rng.uniform(0, 2 * math.pi)
+        pts.append((r * math.cos(th), r * math.sin(th), "#4d5394", rng.uniform(0.8, 1.6)))
+    for _ in range(420):  # bulge
+        r = abs(rng.gauss(0, 26))
+        th = rng.uniform(0, 2 * math.pi)
+        pts.append((r * math.cos(th), r * math.sin(th), color_for(r), rng.uniform(1.4, 2.8)))
+    return pts
+
+
+CRATERS = [
+    (150, 878, 46, 11), (470, 902, 30, 8), (760, 858, 38, 9), (1010, 948, 60, 13),
+    (1230, 872, 34, 8), (1540, 970, 52, 12), (640, 968, 44, 10), (90, 958, 36, 9),
+    (880, 812, 22, 5), (1120, 822, 26, 6), (1330, 840, 20, 5), (330, 958, 28, 7),
+]
+
+LIGHT = (0.82, -0.38, 0.42)
+
+
+def norm(v):
+    m = math.sqrt(sum(a * a for a in v))
+    return tuple(a / m for a in v)
+
+
+LIGHT = norm(LIGHT)
+
+
+def land_fn(lat, lon):
+    return (math.sin(2.1 * lon + 0.5) * math.cos(1.25 * lat)
+            + 0.6 * math.sin(3.6 * lon - 1.2 + 2.0 * lat)
+            + 0.35 * math.sin(5.4 * lat + 1.3 * lon + 0.4))
+
+
+def cloud_fn(lat, lon):
+    return (math.sin(7.5 * lat + 1.8 * math.sin(2.6 * lon)) * math.sin(5.3 * lon - 2.1 * lat + 0.7)
+            + 0.45 * math.sin(11.0 * lon + 6.0 * lat))
+
+
+def fit_rules():
+    """Keeps Earth, the lander and the crew in view as the scene's box narrows.
+
+    With `slice`, a window narrower than 16:10 crops the scene's sides: at aspect a it shows x from 800 - 500a to 800 + 500a. One rule per tenth
+    of aspect, each sized for the narrowest box it covers, moves Earth and the lander
+    left and the crew right just enough. Shifts are whole art pixels.
+    """
+    earth_right = EARTH_X + EARTH_R + 22 + 40
+    lander_right = LANDER_X + 115 + 30
+    crew_left = ASTRO_X - 90 - 30
+    rules = []
+    for tenth in range(15, 4, -1):
+        a = (tenth - 1) / 10
+        right, left = 800 + 500 * a, 800 - 500 * a
+        ew = min(0, snap(right - earth_right) - P)
+        lw = min(0, snap(right - lander_right) - P)
+        cw = max(0, snap(left - crew_left) + P)
+        rules.append(f"@media (max-aspect-ratio:{tenth}/10){{.ew{{transform:translateX({ew}px)}}"
+                     f".lw{{transform:translateX({lw}px)}}.cw{{transform:translateX({cw}px)}}}}")
+    return "".join(rules)
+
+
+ALT = ("An astronaut and a small green alien sit side by side on a rock on the moon, seen from behind, watching the Earth in the upper "
+       "right above the lunar horizon. A slowly turning spiral galaxy and twinkling stars fill the sky. "
+       "A flag and a lander stand on the grey ground.")
+
+CSS = (
+    "<style>"
+    ".t1{animation:tw 8s steps(16) infinite}"
+    ".t2{animation:tw 10s steps(20) -2.5s infinite}"
+    ".t3{animation:tw 12s steps(24) -6s infinite}"
+    ".t4{animation:tw 14s steps(28) -9.5s infinite}"
+    "@keyframes tw{0%,100%{opacity:1}50%{opacity:.3}}"
+    ".spin{animation:sp 21600s steps(4320) infinite}"
+    "@keyframes sp{to{transform:rotate(360deg)}}"
+    + fit_rules() +
+    "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
+    "</style>"
+)
+
+SKY_DEFS = (
+    '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">'
+    '<stop offset="0" stop-color="#05060f"/><stop offset=".55" stop-color="#090a1c"/>'
+    '<stop offset=".8" stop-color="#11122a"/><stop offset="1" stop-color="#11122a"/></linearGradient>'
+)
+
+GCORE_DEF = ('<radialGradient id="gcore"><stop offset="0" stop-color="#fbeccb" stop-opacity=".95"/>'
+             '<stop offset=".35" stop-color="#d9a3bf" stop-opacity=".45"/>'
+             '<stop offset="1" stop-color="#7a6fc8" stop-opacity="0"/></radialGradient>')
+
+HEAD = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid slice">'
+GAL_OPEN = (f'<g opacity=".8" transform="translate({GAL_X} {GAL_Y}) rotate({GAL_TILT}) scale(1 {GAL_SQUASH})">'
+            '<g class="spin" style="animation-delay:__GD__s">')
+EARTH_OPEN = f'<g class="ew"><g transform="translate({EARTH_X} __EY__)">'
+
+
+# ---------------------------------------------------------------- pixel style
+
+def pixel_scene():
+    out = [HEAD, "<defs>", SKY_DEFS, GCORE_DEF, "</defs>", CSS,
+           f'<rect width="{W}" height="{H}" fill="url(#sky)"/>']
+
+    # stars, by twinkle group
+    groups = {g: {} for g in range(5)}
+    for x, y, kind, g, color in make_stars():
+        cx, cy = int(x // P), int(y // P)
+        cells = groups[g]
+        if kind == "bright":
+            cells[(cx, cy)] = "#ffffff"
+            for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                cells[(cx + d[0], cy + d[1])] = "#7f8cc0"
+        elif kind == "mid":
+            cells[(cx, cy)] = color
+        else:
+            cells[(cx, cy)] = "#6a7298"
+    out.append(f'<g shape-rendering="crispEdges">{grid_paths(groups[0])}</g>')
+    for g in range(1, 5):
+        out.append(f'<g class="t{g}" shape-rendering="crispEdges">{grid_paths(groups[g])}</g>')
+
+    # galaxy: snapped squares in the disc's own plane
+    gal, core = {}, {}
+    for x, y, c, _ in sorted(galaxy_points(), key=lambda p: -math.hypot(p[0], p[1])):
+        gal[(int(x // P), int(y // P))] = c
+    for gy in range(-14, 15):
+        for gx in range(-14, 15):
+            d = math.hypot(gx + 0.5, gy + 0.5)
+            if d < 14:
+                core[(gx, gy)] = "#f3dcae" if d < 4 else "#d9a7b8" if d < 8 else "#9a7cc4"
+    out.append(GAL_OPEN + '<circle r="330" fill="url(#gcore)" opacity=".28"/>'
+               + f'<g opacity=".35">{grid_paths(core)}</g>' + grid_paths(gal) + "</g></g>")
+
+    # earth
+    out.append(EARTH_OPEN + '<g shape-rendering="crispEdges">' + pixel_earth() + "</g></g></g>")
+
+    # ground
+    out.append('<g shape-rendering="crispEdges">')
+    out.append(stepped(ridge, "#4a4d64"))
+    rim = {}
+    for c in range(W // P):
+        y = snap(ridge(c * P + P / 2))
+        rim[(c, y // P)] = "#5f6380"
+    out.append(grid_paths(rim))
+    out.append(stepped(plain, "#3d4055"))
+    out.append(stepped(near, "#33364a"))
+
+    ground = {}
+    rng = random.Random(5)
+    for _ in range(260):
+        x = rng.uniform(0, W)
+        top = ridge(x) + 8
+        y = rng.uniform(top, H)
+        color = rng.choice(["#2b2d3e", "#585c74", "#474a60"])
+        ground[(int(x // P), int(y // P))] = color
+    for cx, cy, rx, ry in CRATERS:
+        for gx, gy, u, v in ellipse_cells(cx, cy, rx, ry):
+            d = u * u + v * v
+            if d > 0.62:
+                ground[(gx, gy)] = "#6b6f88" if v > 0 or u > 0.3 else "#26283a"
+            else:
+                ground[(gx, gy)] = "#2a2c3d" if v < 0.1 else "#34374b"
+    out.append(grid_paths(ground))
+
+    crew = {}
+    # footprints from the astronaut toward the flag
+    for i in range(7):
+        fx = ASTRO_X + 105 + i * 17
+        fy = ASTRO_BASE + 18 + (i % 2) * 8 - i * 2
+        crew[(int(fx // P), int(fy // P))] = "#26283a"
+        crew[(int(fx // P) + 1, int(fy // P))] = "#26283a"
+    sprite(ROCK, ROCK_PAL, ASTRO_X - 90, ASTRO_BASE + 15, crew)
+    sprite(ALIEN, ALIEN_PAL, ASTRO_X - 80, ASTRO_BASE, crew)
+    sprite(ASTRONAUT, ASTRO_PAL, ASTRO_X, ASTRO_BASE, crew)
+    sprite(FLAG, FLAG_PAL, FLAG_X, FLAG_BASE, crew)
+    out.append(f'<g class="cw">{grid_paths(crew)}</g>')
+    lander = {}
+    sprite(LANDER, LANDER_PAL, LANDER_X, LANDER_BASE, lander)
+    out.append(f'<g class="lw">{grid_paths(lander)}</g>')
+    out.append("</g>" + VEIL + "</svg>")
+    return "".join(out)
+
+
+def pixel_earth():
+    R = EARTH_R // P
+    grid, glow = {}, {}
+    ocean = ["#0a1634", "#123270", "#1d53a2", "#3474c8"]
+    land = ["#0b1913", "#2a4a2a", "#46703a", "#6e9550"]
+    desert = ["#17150e", "#6a5935", "#987f50", "#c0a66a"]
+    ice = ["#262f45", "#97a4bf", "#cdd6e7", "#edf1f9"]
+    cloud = ["#1a2238", "#7d89a5", "#c2cbde", "#edf0f8"]
+    for cy in range(-R - 3, R + 3):
+        for cx in range(-R - 3, R + 3):
+            px, py = (cx + 0.5) / R, (cy + 0.5) / R
+            d2 = px * px + py * py
+            if d2 <= 1:
+                nz = math.sqrt(1 - d2)
+                b = px * LIGHT[0] + py * LIGHT[1] + nz * LIGHT[2]
+                lvl = 3 if b > 0.6 else 2 if b > 0.33 else 1 if b > 0.08 else 0
+                lat = math.asin(max(-1, min(1, -py)))
+                lon = math.atan2(px, nz) + 0.4
+                h = (math.sin(cx * 12.9898 + cy * 78.233) * 43758.5453) % 1
+                if abs(lat) > 1.15:
+                    col = ice[lvl]
+                elif land_fn(lat, lon) > 0.62:
+                    col = desert[lvl] if 0.15 < lat < 0.55 and land_fn(lat, lon) > 1.0 else land[lvl]
+                    if lvl == 0 and h < 0.16:
+                        col = "#e8b65a"  # city lights on the night side
+                else:
+                    col = ocean[lvl]
+                if cloud_fn(lat, lon) > 0.72 and lvl > 0:
+                    col = cloud[lvl]
+                grid[(cx, cy)] = col
+            elif d2 <= (1 + 1.2 / R) ** 2:
+                b = px * LIGHT[0] + py * LIGHT[1]
+                grid[(cx, cy)] = "#5b98ea" if b > 0.15 else "#22407c"
+            elif d2 <= (1 + 2.4 / R) ** 2:
+                b = px * LIGHT[0] + py * LIGHT[1]
+                if b > 0:
+                    glow[(cx, cy)] = "#3c6fc6"
+    return f'<g opacity=".4">{grid_paths(glow)}</g>' + grid_paths(grid)
+
+
+ASTRO_PAL = {
+    "W": "#e6e9f2", "w": "#c3c7d4", "g": "#9196a8", "d": "#5d6276", "k": "#24263a",
+    "Y": "#dcac48", "y": "#8a6a2a", "r": "#c4573f",
+}
+ASTRONAUT = [
+    ".....kkkkkk.......",
+    "....kgwwwWWk......",
+    "...kgwwwWWWWk.....",
+    "..kgwwwwWWWWWk....",
+    "..kgwwwwWWWWWYk...",
+    "..kgwwwwWWWWWYk...",
+    "..kggwwwwWWWWyk...",
+    "...kggwwwwWWWk....",
+    "..kkdgggggggwkk...",
+    ".kgwdddddddddwWk..",
+    ".kgwdgggggggdwWk..",
+    ".kgwdgwwwwwgdwWk..",
+    ".kgwdgwrrwwgdwWk..",
+    ".kgwdgwwwwwgdwWk..",
+    ".kgwdgggggggdwWk..",
+    ".kgwdddddddddwWk..",
+    ".kgwkgwwwwwwWkWWk.",
+    ".kggkgwwwwwWWWWWWk",
+    "..kk.kggwwwwWWWWWk",
+    ".....kkgggwwwwWWWk",
+    "......kkkkkkkkkkk.",
+]
+
+ROCK_PAL = {"L": "#7b7f95", "R": "#575b72", "S": "#3a3d51", "k": "#24263a"}
+ROCK = [
+    "......kkkkkkkkkkkkkkkkkkkkkkkkkkkk..",
+    "....kkRRRRRRRRRRRRRRRRRRRRRRRRRRLLkk",
+    "...kSRRRRRRRRRRRRRRRRRRRRRRRRRRRRLLLk",
+    "..kSSRRRRRRRRRRRRRRRRRRRRRRRRRRRRRLLk",
+    ".kSSSSRRRRRRRRRRRRRRRRRRRRRRRRRRRRRLLk",
+    "kSSSSSSSRRRRRRRRRRRRRRRRRRRRRRRRRRRRRk",
+    ".kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk.",
+]
+
+# A green alien seen from behind, sitting on the astronaut's left and looking out with them:
+# big head turned toward the Earth (one black eye showing at its edge), two antennae.
+ALIEN_PAL = {"G": "#7fd463", "g": "#559f45", "h": "#356b31", "k": "#1b2a22",
+             "e": "#07090d", "E": "#5f7184", "a": "#c6ff8a"}
+ALIEN = [
+    "....a.......a...",
+    "....h.......h...",
+    ".....h.....h....",
+    "....kkkkkkkkk...",
+    "..kkhggggggGGkk.",
+    ".khhgggggggGGGGk",
+    ".khggggggggGGGek",
+    "khhgggggggGGGGek",
+    "khhggggggggGGEek",
+    "khhgggggggggGeek",
+    ".khhgggggggGGGek",
+    ".kkhhgggggggGGk.",
+    "...kkhhggggGkk..",
+    ".....kkhgGkk....",
+    ".....khggGk.....",
+    "....khhggGGk....",
+    "...khhgggGGGk...",
+    "...khggggGGGGk..",
+    "...khhgggGGGGGk.",
+    "....kkhhggGGGGk.",
+    ".....kkkkkkkkk..",
+]
+
+# The US flag: red and white stripes, a solid blue canton, a little
+# shade on the fly end. Old Glory red #b22234 and blue #3c3b6e, lifted slightly to read in the dark.
+FLAG_PAL = {"k": "#24263a", "p": "#a9adc0", "R": "#c0283c", "r": "#8f1f2e", "W": "#eceef3", "w": "#b9bccb",
+            "B": "#3c3b6e"}
+FLAG = [
+    "kkkkkkkkkkkkkkkk",
+    "pBBBBBBRRRRRRRrk",
+    "pBBBBBBWWWWWWWwk",
+    "pBBBBBBRRRRRRRrk",
+    "pBBBBBBWWWWWWWwk",
+    "pBBBBBBRRRRRRRrk",
+    "pWWWWWWWWWWWWWwk",
+    "pRRRRRRRRRRRRRrk",
+    "pWWWWWWWWWWWWWwk",
+    "pRRRRRRRRRRRRRrk",
+    "pkkkkkkkkkkkkkkk",
+    "p...............",
+    "p...............",
+    "p...............",
+    "p...............",
+    "p...............",
+    "p...............",
+    "p...............",
+    "p...............",
+    "p...............",
+    "kk..............",
+]
+
+LANDER_PAL = {"k": "#24263a", "p": "#a9adc0", "W": "#dfe2ec", "w": "#a8adbf", "g": "#6c7088",
+              "Y": "#d6a640", "y": "#94702a", "b": "#2b3b66"}
+LANDER = [
+    "..........k.k.........",
+    "..........p.p.........",
+    "........kkkkkkkk......",
+    ".......kwwwwWWWWk.....",
+    "......kgwbbwWWWWWk....",
+    "......kgwbbwWWWWWk....",
+    "......kgwwwwWWWWWk....",
+    "....kkkkkkkkkkkkkkkk..",
+    "....kYYYyYYYYYYyYYYk..",
+    "....kYyYYYYyYYYYYyYk..",
+    "....kYYYYYyYYYYyYYYk..",
+    "....kkkkkkkkkkkkkkkk..",
+    "...kp..k........k.pk..",
+    "..kp....k......k...pk.",
+    ".kp......k....k.....pk",
+    "kkk.......kkkk.....kkk",
+]
+
+
+# ---------------------------------------------------------------- output
+
+def main():
+    svg = pixel_scene()
+    print(f"scene: {len(svg):,} characters", file=sys.stderr)
+    if len(svg) + 40 > 131072:
+        raise SystemExit("the scene is over the 131,072 character limit")
+    for bad in ("<image", "href", "CDATA", "&", "<!--"):
+        if bad in svg:
+            raise SystemExit(f"the scene holds {bad!r}, which the engine refuses")
+    earth = {"x": EARTH_X, "r": EARTH_R, "high": EARTH_HIGH, "touch": EARTH_TOUCH,
+             "set": EARTH_SET, "pixel": P}
+    js = ("// Generated by tools/build_scenes.py. Edit that file and run it again; do not edit this one.\n"
+          f"export const EARTH = {json.dumps(earth)}\n"
+          f"export const ALT = {json.dumps(ALT)}\n"
+          f"export const TEMPLATE = {json.dumps(svg)}\n")
+    (ROOT / "hooks" / "scenes.js").write_text(js)
+    print(f"earth: {earth}", file=sys.stderr)
+
+    if "--preview" in sys.argv:
+        out = Path(sys.argv[sys.argv.index("--preview") + 1])
+        out.mkdir(parents=True, exist_ok=True)
+        for pct in (0, 35, 70, 85, 100):
+            y = snap(earth_y(pct))
+            (out / f"pixel-{pct}.svg").write_text(svg.replace("__EY__", num(y)).replace("__GD__", "-1800"))
+        print(f"previews in {out}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

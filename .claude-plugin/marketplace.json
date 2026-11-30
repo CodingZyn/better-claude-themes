@@ -1,0 +1,17 @@
+{
+  "name": "better-claude-themes",
+  "owner": { "name": "CodingZyn" },
+  "description": "Animated themes for the Claude Code desktop app.",
+  "plugins": [
+    {
+      "name": "earthset",
+      "source": "./themes/earthset",
+      "description": "Pixel art: an astronaut and a green alien on the moon watch Earth set as the context window fills."
+    },
+    {
+      "name": "vaporwave-desktop",
+      "source": "./themes/vaporwave-desktop",
+      "description": "A darker, calmer 90s vaporwave desktop whose Copying dialog fills with the context window."
+    }
+  ]
+}
