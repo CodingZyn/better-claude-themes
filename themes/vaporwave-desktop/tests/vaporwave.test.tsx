@@ -47,7 +47,7 @@ test('the scene stays inside what the engine draws', () => {
     expect(svg.includes(gone)).toBe(false)
   }
   expect(svg).toContain('animation:roll 54s steps(45)')
-  expect(svg).toContain('animation:fly 24s steps(24)')
+  expect(svg).toContain('animation:fly 36s steps(36)')
   expect((svg.match(/animation:roll/g) ?? []).length).toBe(9)
   expect((svg.match(/animation:fly/g) ?? []).length).toBe(46)
   // The pointer rests by Cancel.

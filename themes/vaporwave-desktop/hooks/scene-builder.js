@@ -115,7 +115,7 @@ export function sceneSvg(percent = 0) {
   // The starfield flies slowly and smoothly: every star glides out from the centre along its own
   // ray, growing and brightening, one trip every STAR_TRIP seconds, on the shared 0.1 s tick.
   // The outer scale keeps the original's oval spread; each star's attributes are its resting place.
-  const STAR_TRIP = 24, STAR_SAMPLES = 10
+  const STAR_TRIP = 36, STAR_SAMPLES = 10
   const flyAt = (g) => ({ r: 12 + g * g * 230, s: 1 + g * 2.5, o: 0.35 + g * 0.65 })
   motionCss += `@keyframes fly{` + Array.from({ length: STAR_SAMPLES + 1 }, (_, j) => { const v = flyAt(j / STAR_SAMPLES); return `${f((j / STAR_SAMPLES) * 100)}%{transform:translateX(${f(v.r)}px) scale(${f(v.s)});opacity:${f(v.o)}}` }).join('') + `}`
   const flySteps = Math.round(STAR_TRIP / STAR_SAMPLES / 0.1)

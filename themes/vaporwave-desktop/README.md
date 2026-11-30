@@ -5,7 +5,7 @@ An animated backdrop for the Claude desktop app's Code tab. It shows a 90s compu
 This is a modified copy of [ClaudeFolio's Vaporwave Desktop](https://github.com/claudefoliothemes/claude-code-themes) (MIT). The changes:
 
 - **Darker:** a dimmer sky and sun, darker window greys and paper, a dark veil over the whole scene, and deeper purple panels, so white chat text reads easily.
-- **Calmer:** the neon grid and the starfield glide slowly and smoothly instead of swapping frames, which looked jittery. Each grid line rolls from the horizon to the bottom edge, one line spacing every 6 seconds. Each star flies out from the centre in 24 seconds. Both update ten times a second in steps of a pixel or less. The mouse pointer rests by Cancel. Notepad types four times slower, the Paint doodle redraws over 32 seconds, and the paper hops every 4 seconds. The `SLOW` constant at the top of `hooks/scene-builder.js` sets the typing pace; 1 is the original.
+- **Calmer:** the neon grid and the starfield glide slowly and smoothly instead of swapping frames, which looked jittery. Each grid line rolls from the horizon to the bottom edge, one line spacing every 6 seconds. Each star flies out from the centre in 36 seconds. Both update ten times a second in steps of a pixel or less. The mouse pointer rests by Cancel. Notepad types four times slower, the Paint doodle redraws over 32 seconds, and the paper hops every 4 seconds. The `SLOW` constant at the top of `hooks/scene-builder.js` sets the typing pace; 1 is the original.
 - **Context window gauge:** the Copying dialog reads "Context window N% full", and its bar fills one block per 5 % used. It turns amber from 70 % and red from 90 %. It updates after each request, not on a timer.
 
 ## Installing
