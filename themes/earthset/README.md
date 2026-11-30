@@ -6,7 +6,6 @@ An animated pixel-art backdrop for the Claude desktop app's Code tab. An astrona
 
 - A dark veil over the whole scene keeps white text easy to read.
 - The desktop app draws the scene across the whole window, but paints the left sidebar and the right panel solid on top of it. A mod can't make them see-through: theme colors must be six-digit hex, and the glass setting doesn't reach those panels. Instead, the theme paints them in the scene's night-sky color (`#070712`), so they read as more sky rather than a seam.
-- On a window narrower than 16:10 the scene crops its sides, so it moves the Earth and the lander left and the crew right, in steps of a tenth of the aspect ratio. Everything stays in view down to a window twice as tall as it is wide.
 
 It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.set` and draws the `Backdrop` render site. The terminal and editors draw no backdrop, so there it does nothing visible.
 
@@ -27,9 +26,10 @@ It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.se
 
 ## Motion
 
-- **Stars:** four groups dim and brighten over 8–14 seconds.
-- **Galaxy:** one full turn every 6 hours, in a small step every 5 seconds.
-- **Repaints:** every change falls on a shared half-second beat, so the scene repaints at most twice a second.
+- **Stars:** most stars fade down and back up, in four groups of 5, 7, 9 and 11 seconds.
+- **Galaxy:** one full turn every 10 minutes, gliding in a tiny step every 0.1 seconds. Set `GALAXY_TURN` in `tools/build_scenes.py` and `hooks/earth.js` to change it.
+- **Repaints:** every change falls on a shared 0.1-second tick, so the scene repaints at most ten times a second.
+- **No freezes:** the scene uses no `@media` rule except reduced motion, and no `shape-rendering`. Either one can freeze a desktop backdrop's animation.
 - **Reduced motion:** with it turned on in your system settings, the app removes all animation. The scene still draws complete.
 
 ## Commands

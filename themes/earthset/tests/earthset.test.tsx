@@ -62,16 +62,18 @@ test('the scene fills its tokens and stays inside what the engine draws', () => 
   expect(svg.length).toBeLessThan(131072)
   expect(/<image|href|CDATA|&|<!--/.test(svg)).toBe(false)
   expect(svg.includes('prefers-reduced-motion')).toBe(true)
-  // The dark veil over everything, the crew group, the alien's green, the flag's red.
+  // The dark veil over everything, the alien's green, the flag's red.
   expect(svg).toContain('fill="#03040b" opacity=".32"')
-  expect(svg).toContain('class="cw"')
   expect(svg).toContain('#7fd463')
   expect(svg).toContain('#c0283c')
-  // Only the pixel art is left.
-  expect(svg).toContain('shape-rendering="crispEdges"')
-  expect(svg.includes('url(#eocean)')).toBe(false)
-  // The galaxy's delay sits on the half-second beat the stars share.
-  expect(sceneSvg(0, 1_234_567)).toContain('animation-delay:-1234.5s')
+  // Nothing that can freeze a desktop backdrop: no layout @media rule, no shape-rendering.
+  expect(svg.includes('shape-rendering')).toBe(false)
+  expect((svg.match(/@media/g) ?? []).length).toBe(1)
+  // The galaxy turns once in 10 minutes and the stars twinkle, all on a 0.1 s tick.
+  expect(svg).toContain('animation:sp 600s steps(6000)')
+  expect(svg).toContain('animation:tw 5s steps(50)')
+  // The galaxy carries on where the clock says after a redraw: 1234.567 s is 34.5 s into a turn.
+  expect(sceneSvg(0, 1_234_567)).toContain('animation-delay:-34.5s')
 })
 
 test('the theme is set at start and the Earth follows the context window after a request', async ($, on) => {

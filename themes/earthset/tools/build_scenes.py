@@ -166,7 +166,7 @@ def make_stars():
             continue
         roll = rng.random()
         kind = "bright" if roll < 0.06 else "mid" if roll < 0.3 else "dim"
-        group = rng.choice([0, 0, 1, 2, 3, 4])
+        group = rng.choice([0, 1, 1, 2, 2, 3, 3, 4, 4])
         color = rng.choice(["#c9d2f0", "#aab5dc", "#f1e5c6", "#b9c7ff", "#d9c8f0"])
         stars.append((x, y, kind, group, color))
     return stars
@@ -239,42 +239,23 @@ def cloud_fn(lat, lon):
             + 0.45 * math.sin(11.0 * lon + 6.0 * lat))
 
 
-def fit_rules():
-    """Keeps Earth, the lander and the crew in view as the scene's box narrows.
-
-    With `slice`, a window narrower than 16:10 crops the scene's sides: at aspect a it shows x from 800 - 500a to 800 + 500a. One rule per tenth
-    of aspect, each sized for the narrowest box it covers, moves Earth and the lander
-    left and the crew right just enough. Shifts are whole art pixels.
-    """
-    earth_right = EARTH_X + EARTH_R + 22 + 40
-    lander_right = LANDER_X + 115 + 30
-    crew_left = ASTRO_X - 90 - 30
-    rules = []
-    for tenth in range(15, 4, -1):
-        a = (tenth - 1) / 10
-        right, left = 800 + 500 * a, 800 - 500 * a
-        ew = min(0, snap(right - earth_right) - P)
-        lw = min(0, snap(right - lander_right) - P)
-        cw = max(0, snap(left - crew_left) + P)
-        rules.append(f"@media (max-aspect-ratio:{tenth}/10){{.ew{{transform:translateX({ew}px)}}"
-                     f".lw{{transform:translateX({lw}px)}}.cw{{transform:translateX({cw}px)}}}}")
-    return "".join(rules)
-
-
 ALT = ("An astronaut and a small green alien sit side by side on a rock on the moon, seen from behind, watching the Earth in the upper "
        "right above the lunar horizon. A slowly turning spiral galaxy and twinkling stars fill the sky. "
        "A flag and a lander stand on the grey ground.")
 
+GALAXY_TURN = 600  # seconds for one full turn of the galaxy (keep hooks/earth.js the same)
+
 CSS = (
     "<style>"
-    ".t1{animation:tw 8s steps(16) infinite}"
-    ".t2{animation:tw 10s steps(20) -2.5s infinite}"
-    ".t3{animation:tw 12s steps(24) -6s infinite}"
-    ".t4{animation:tw 14s steps(28) -9.5s infinite}"
-    "@keyframes tw{0%,100%{opacity:1}50%{opacity:.3}}"
-    ".spin{animation:sp 21600s steps(4320) infinite}"
+    # Every motion steps on a shared 0.1 s tick: smooth to the eye, at most ten repaints a second.
+    # No @media rule but reduced motion, and no shape-rendering: either can freeze a desktop backdrop.
+    ".t1{animation:tw 5s steps(50) infinite}"
+    ".t2{animation:tw 7s steps(70) -2.3s infinite}"
+    ".t3{animation:tw 9s steps(90) -5.1s infinite}"
+    ".t4{animation:tw 11s steps(110) -7.7s infinite}"
+    "@keyframes tw{0%,100%{opacity:1}50%{opacity:.15}}"
+    f".spin{{animation:sp {GALAXY_TURN}s steps({GALAXY_TURN * 10}) infinite}}"
     "@keyframes sp{to{transform:rotate(360deg)}}"
-    + fit_rules() +
     "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
     "</style>"
 )
@@ -314,9 +295,9 @@ def pixel_scene():
             cells[(cx, cy)] = color
         else:
             cells[(cx, cy)] = "#6a7298"
-    out.append(f'<g shape-rendering="crispEdges">{grid_paths(groups[0])}</g>')
+    out.append(f'<g>{grid_paths(groups[0])}</g>')
     for g in range(1, 5):
-        out.append(f'<g class="t{g}" shape-rendering="crispEdges">{grid_paths(groups[g])}</g>')
+        out.append(f'<g class="t{g}">{grid_paths(groups[g])}</g>')
 
     # galaxy: snapped squares in the disc's own plane
     gal, core = {}, {}
@@ -331,10 +312,10 @@ def pixel_scene():
                + f'<g opacity=".35">{grid_paths(core)}</g>' + grid_paths(gal) + "</g></g>")
 
     # earth
-    out.append(EARTH_OPEN + '<g shape-rendering="crispEdges">' + pixel_earth() + "</g></g></g>")
+    out.append(EARTH_OPEN + '<g>' + pixel_earth() + "</g></g></g>")
 
     # ground
-    out.append('<g shape-rendering="crispEdges">')
+    out.append('<g>')
     out.append(stepped(ridge, "#4a4d64"))
     rim = {}
     for c in range(W // P):
