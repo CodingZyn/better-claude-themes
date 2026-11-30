@@ -42,9 +42,16 @@ test('the scene stays inside what the engine draws', () => {
   expect(/<image|href|CDATA|&|<!--/.test(svg)).toBe(false)
   expect(svg).toContain('prefers-reduced-motion')
   expect(svg).toContain('fill="#07031a" opacity=".45"')
-  // Calmer: the grid's roll is four times slower than the original 0.8 s.
-  expect(svg).toContain('animation:f4 3.2s')
-  expect(svg.includes('animation:prog')).toBe(false)
+  // Calmer: the grid, the starfield and the pointer hold still; nothing swaps frames fast.
+  for (const gone of ['animation:prog', 'animation:cur', 'animation:f6', 'animation:f4 3.2s', 'animation:f4 .8s']) {
+    expect(svg.includes(gone)).toBe(false)
+  }
+  expect(svg).toContain('animation:tw 8s steps(16)')
+  expect(svg).toContain('translate(718 706)')
+  // Every remaining animation cycle is at least 4 seconds long.
+  for (const m of svg.matchAll(/animation:[a-z0-9]+ ([0-9.]+)s/g)) {
+    expect(Number(m[1])).toBeGreaterThanOrEqual(4)
+  }
 })
 
 test('the copy dialog shows the context window, one block per 5 %', () => {

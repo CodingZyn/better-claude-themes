@@ -6,12 +6,13 @@
 //
 // Modified from ClaudeFolio's vaporwave-desktop (MIT, see LICENSE) for better-claude-themes:
 // - darker: a dimmer sky and sun, darker window greys, and a dark veil over the whole scene;
-// - calmer: every animation runs four to five times slower;
+// - calmer: the grid, the starfield and the pointer hold still (they moved by swapping frames,
+//   which reads as jitter); the stars twinkle slowly, and the typing, doodle and paper run slower;
 // - the copy dialog shows the context window: one block of its bar per 5 % used, amber from
 //   70 % and red from 90 %, redrawn after each request instead of filling on a loop.
 import { H, W, f, rng, svgDoc } from './lib.js'
 
-// One knob for all motion: every duration and delay is multiplied by this. 1 is the original pace.
+// The typing pace: Notepad's typing and its cursor blink run this many times slower than the original.
 const SLOW = 4
 const t = (seconds) => f(seconds * SLOW)
 
@@ -60,7 +61,10 @@ export function sceneSvg(percent = 0) {
   let rays = ''
   for (let i = -14; i <= 14; i++) rays += `M800 ${HZ}L${800 + i * 190} ${H}`
   body += `<path d="${rays}" stroke="#ff4ac8" stroke-width="2" stroke-opacity=".7"/>`
-  body += [0, 1, 2, 3].map((k) => { let d = ''; for (let i = 0; i < 9; i++) { const t = (i + k / 4) / 9, y = HZ + (H - HZ) * t * t; if (y > HZ + 2) d += `M0 ${f(y)}H${W}` } return `<path d="${d}" stroke="#3ae8ff" stroke-width="2" stroke-opacity=".6" style="animation:f4 ${t(0.8)}s steps(1,end) -${t(((4 - k) % 4) * 0.2)}s infinite"/>` }).join('')
+  // The grid holds still: its roll swapped four frames in turn, which reads as jitter.
+  let grid = ''
+  for (let i = 0; i < 9; i++) { const g = i / 9, y = HZ + (H - HZ) * g * g; if (y > HZ + 2) grid += `M0 ${f(y)}H${W}` }
+  body += `<path d="${grid}" stroke="#3ae8ff" stroke-width="2" stroke-opacity=".6"/>`
   const palm = (x, s, flip) => `<g transform="translate(${x} ${HZ + 20}) scale(${flip * s} ${s})"><path d="M0 0C6 -80 20 -170 34 -240" fill="none" stroke="#12062c" stroke-width="12"/>` +
     [[-90, -210], [-60, -270], [10, -300], [90, -270], [120, -210], [40, -200]].map(([x2, y2]) => `<path d="M34 -240Q${(34 + x2) / 2} ${Math.min(-240, y2) - 34} ${x2} ${y2}" fill="none" stroke="#12062c" stroke-width="10" stroke-linecap="round"/>`).join('') + `</g>`
   body += palm(150, 1.25, 1) + palm(1470, 1.1, -1)
@@ -82,7 +86,7 @@ export function sceneSvg(percent = 0) {
     `<path d="M${CXp + 90} ${CYp + 220}Q${CXp + 96} ${CYp + 150} ${CXp + 110} ${CYp + 96}" fill="none" stroke="#3a2a1a" stroke-width="8"/>` +
     [[-50, 20], [-30, -24], [16, -34], [54, -10], [60, 26]].map(([dx, dy]) => `<path d="M${CXp + 110} ${CYp + 96}Q${CXp + 110 + dx / 2} ${CYp + 70 + dy / 2} ${CXp + 110 + dx} ${CYp + 96 + dy}" fill="none" stroke="#2a9a5a" stroke-width="8" stroke-linecap="round"/>`).join('')
   const squig = [[150, 196], [190, 180], [230, 204], [270, 184], [310, 206], [350, 186], [390, 200]]
-  body += [0, 1, 2, 3].map((k) => { const pts = squig.slice(0, 2 + k * 2 > 7 ? 7 : 1 + (k + 1) * 2).map(([x, y]) => `${CXp + x} ${CYp + y}`).join('L'); return `<path d="M${pts}" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" style="animation:f4 ${t(4.8)}s steps(1,end) -${t(((4 - k) % 4) * 1.2)}s infinite"/>` }).join('')
+  body += [0, 1, 2, 3].map((k) => { const pts = squig.slice(0, 2 + k * 2 > 7 ? 7 : 1 + (k + 1) * 2).map(([x, y]) => `${CXp + x} ${CYp + y}`).join('L'); return `<path d="M${pts}" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" style="animation:f4 32s steps(1,end) -${((4 - k) % 4) * 8}s infinite"/>` }).join('')
   ;['#000000', '#7c7c7c', '#8a1a1a', '#8a8a1a', '#1a8a1a', '#1a8a8a', '#1a1a8a', '#8a1a8a', '#ffffff', '#c3c3c3', '#ff3a3a', '#ffe14a', '#3aff6a', '#3ae8ff', '#3a5aff', '#ff4ac8'].forEach((c, i) => { body += bevel(PX + 92 + (i % 8) * 30, PY + 340 + Math.floor(i / 8) * 26, 28, 24, c, true) })
 
   // ===== Notepad window: a to-do list that types itself. =====
@@ -102,13 +106,17 @@ export function sceneSvg(percent = 0) {
   const SXw = 940, SYw = 470
   body += win(SXw, SYw, 420, 300, 'Starfield') + bevel(SXw + 14, SYw + 50, 392, 238, '#04040c', true)
   const st = Array.from({ length: 46 }, () => [rnd() * 6.283, rnd()])
-  body += `<g clip-path="url(#space)">` + [0, 1, 2, 3, 4, 5].map((k) => `<g fill="#ffffff" style="animation:f6 ${t(1.2)}s steps(1,end) -${t(((6 - k) % 6) * 0.2)}s infinite">` + st.map(([a, b]) => { const t = (b + k / 6) % 1, r = 12 + t * t * 230, s = 2 + t * 5; return `<rect x="${f(1150 + Math.cos(a) * r * 1.3)}" y="${f(639 + Math.sin(a) * r * 0.8)}" width="${f(s)}" height="${f(s)}" fill-opacity="${f(0.35 + t * 0.65)}"/>` }).join('') + `</g>`).join('') + `</g>`
+  // The starfield holds still and twinkles slowly: its flight swapped six frames in turn.
+  // Each twinkle steps twice a second, on the half-second beat the rest of the scene keeps.
+  const starRect = ([a, b]) => { const g = b % 1, r = 12 + g * g * 230, s = 2 + g * 5; return `<rect x="${f(1150 + Math.cos(a) * r * 1.3)}" y="${f(639 + Math.sin(a) * r * 0.8)}" width="${f(s)}" height="${f(s)}" fill-opacity="${f(0.35 + g * 0.65)}"/>` }
+  const twinkle = [null, [8, 16, 2.5], [11, 22, 5], [14, 28, 7.5]]
+  body += `<g clip-path="url(#space)" fill="#ffffff">` + twinkle.map((tw, k) => `<g${tw ? ` style="animation:tw ${tw[0]}s steps(${tw[1]}) -${tw[2]}s infinite"` : ''}>` + st.filter((_, i) => i % 4 === k).map(starRect).join('') + `</g>`).join('') + `</g>`
 
   // ===== Copy dialog: its bar is the context window, one block per 5 % used. =====
   const DX = 330, DY = 540
   body += win(DX, DY, 460, 190, 'Copying context...') + text(DX + 24, DY + 84, `Context window ${used}% full`, 20, INK)
   body += `<path d="M${DX + 300} ${DY + 62}H${DX + 328}L${DX + 336} ${DY + 72}V${DY + 92}H${DX + 300}Z" fill="#ffd24a" stroke="${INK}" stroke-width="2"/>` +
-    [0, 1, 2].map((k) => `<path d="M0 0H16L22 6V26H0Z" transform="translate(${DX + 340 + k * 26} ${DY + 54 - (k === 1 ? 8 : 0)})" fill="#ffffff" stroke="${INK}" stroke-width="2" style="animation:f3 ${t(0.9)}s steps(1,end) -${t(((3 - k) % 3) * 0.3)}s infinite"/>`).join('') +
+    [0, 1, 2].map((k) => `<path d="M0 0H16L22 6V26H0Z" transform="translate(${DX + 340 + k * 26} ${DY + 54 - (k === 1 ? 8 : 0)})" fill="#ffffff" stroke="${INK}" stroke-width="2" style="animation:f3 12s steps(1,end) -${((3 - k) % 3) * 4}s infinite"/>`).join('') +
     `<path d="M${DX + 408} ${DY + 62}H${DX + 436}L${DX + 444} ${DY + 72}V${DY + 92}H${DX + 408}Z" fill="#ffd24a" stroke="${INK}" stroke-width="2"/>`
   body += bevel(DX + 22, DY + 102, 416, 34, PAPER, true)
   const blocks = Math.round(used / 5), fill = used >= 90 ? '#a0182a' : used >= 70 ? '#b8740c' : '#0a0a82'
@@ -119,11 +127,11 @@ export function sceneSvg(percent = 0) {
   body += bevel(0, 952, W, 48) + bevel(6, 958, 118, 36) + `<circle cx="28" cy="976" r="11" fill="#ffd24a" stroke="${INK}" stroke-width="2"/><path d="M23 973v2M33 973v2M22 979Q28 985 34 979" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>` + text(48, 984, 'Start', 21, INK, 'font-weight="700"')
   ;[['sunset.bmp - Paint', 136], ['todo.txt - Notepad', 366], ['Starfield', 596], ['Copying...', 826]].forEach(([s, x], i) => { body += bevel(x, 958, 222, 36, i === 1 ? '#dcdcdc' : GRAY, i === 1) + text(x + 14, 983, s, 18, INK) })
   body += bevel(1456, 958, 138, 36, GRAY, true) + `<path d="M1474 970H1480L1488 964V988L1480 982H1474Z" fill="${INK}"/><path d="M1494 970Q1500 976 1494 982" fill="none" stroke="${INK}" stroke-width="2"/><rect x="1516" y="966" width="20" height="14" fill="#1a8a8a" stroke="${INK}" stroke-width="2"/><rect x="1522" y="982" width="8" height="4" fill="${INK}"/><circle cx="1566" cy="976" r="9" fill="#3aff6a" stroke="${INK}" stroke-width="2"/>`
-  body += `<g style="animation:cur ${t(16)}s infinite"><path d="M0 0V28L8 21L13 33L18 31L13 19H23Z" fill="#ffffff" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/></g>`
+  // The pointer rests by the Cancel button instead of hopping between windows.
+  body += `<g transform="translate(718 706)"><path d="M0 0V28L8 21L13 33L18 31L13 19H23Z" fill="#ffffff" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/></g>`
 
   const css =
-    `@keyframes f2{0%{opacity:1}50%{opacity:0}}@keyframes f3{0%{opacity:1}33.333%{opacity:0}}@keyframes f4{0%{opacity:1}25%{opacity:0}}@keyframes f6{0%{opacity:1}16.666%{opacity:0}}` + typeCss +
-    `@keyframes cur{0%{transform:translate(620px,300px);animation-timing-function:steps(8,end)}5%{transform:translate(1180px,260px);animation-timing-function:steps(1,end)}30%{transform:translate(1180px,260px);animation-timing-function:steps(8,end)}35%{transform:translate(1160px,640px);animation-timing-function:steps(1,end)}60%{transform:translate(1160px,640px);animation-timing-function:steps(8,end)}65%{transform:translate(718px,706px);animation-timing-function:steps(1,end)}90%{transform:translate(718px,706px);animation-timing-function:steps(8,end)}95%,100%{transform:translate(620px,300px)}}`
+    `@keyframes f2{0%{opacity:1}50%{opacity:0}}@keyframes f3{0%{opacity:1}33.333%{opacity:0}}@keyframes f4{0%{opacity:1}25%{opacity:0}}@keyframes tw{0%,100%{opacity:1}50%{opacity:.35}}` + typeCss
   // A dark veil over the whole scene keeps white chat text easy to read.
   body += `<rect width="${W}" height="${H}" fill="#07031a" opacity=".45"/>`
   return svgDoc({ defs, css, body })
