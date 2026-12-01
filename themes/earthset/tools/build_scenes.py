@@ -378,8 +378,14 @@ def pixel_scene():
 # limb. Night is a separate layer the hooks module sweeps across it (see earth_night).
 DAY_LIGHT = norm((0.28, -0.32, 0.9))
 
-# One day/night cycle, in seconds; hooks/earth.js keeps the same.
+# One day/night cycle, in seconds; hooks/earth.js reads it from FX.
 NIGHT_CYCLE = 480
+# The night layer's tilt, in degrees: the sun lights the Earth from the upper right, as the
+# old fixed crescent had it.
+NIGHT_TILT = -25
+# The clouds drift one art pixel at a time, a full lap of CLOUD_PERIOD units in CLOUD_CYCLE seconds.
+CLOUD_CYCLE = 900
+CLOUD_PERIOD = 2 * EARTH_R
 
 
 def earth_cells():
@@ -416,7 +422,6 @@ def pixel_earth():
     land = ["#0b1913", "#2a4a2a", "#46703a", "#6e9550"]
     desert = ["#17150e", "#6a5935", "#987f50", "#c0a66a"]
     ice = ["#262f45", "#97a4bf", "#cdd6e7", "#edf1f9"]
-    cloud = ["#1a2238", "#7d89a5", "#c2cbde", "#edf0f8"]
     for (cx, cy), (lat, lon, lvl, _) in earth_cells().items():
         if abs(lat) > 1.15:
             col = ice[lvl]
@@ -424,8 +429,6 @@ def pixel_earth():
             col = desert[lvl] if 0.15 < lat < 0.55 and land_fn(lat, lon) > 1.0 else land[lvl]
         else:
             col = ocean[lvl]
-        if is_cloud(lat, lon):
-            col = cloud[lvl]
         grid[(cx, cy)] = col
     for cy in range(-R - 3, R + 3):
         for cx in range(-R - 3, R + 3):
@@ -440,30 +443,84 @@ def pixel_earth():
     return f'<g opacity=".4">{grid_paths(glow)}</g>' + grid_paths(grid) + earth_night()
 
 
-def earth_night():
-    """The night layer and the city lights, drawn over the day Earth.
+def disk_path():
+    """The Earth's exact pixel outline, as one path: the clip for its clouds and night."""
+    return runs_path(list(earth_cells().keys()))
 
-    Seen from the Moon, the part of each pixel row in shadow is one stretch reaching in from the
-    limb, the same fraction of the row on every row. So each row holds one strip, scaled to its
-    row: the hooks module moves every strip with one shared animation (translateX and scaleX in
-    the row's own 0..1 units), along the sphere's real day/night line. A wider, fainter strip
-    below it is the dusk. At rest (reduced motion) the strips are empty: full daylight.
+
+def cloud_on(cx, cy):
+    """The cloud pattern, repeating every CLOUD_PERIOD units across, so the drift loops unseen."""
+    R = EARTH_R // P
+    period = CLOUD_PERIOD // P
+    th = 2 * math.pi * ((cx + R) % period) / period
+    lat = math.asin(max(-1, min(1, -(cy + 0.5) / R)))
+    # Low frequencies only, whole numbers of waves across a lap: soft patches, loosely banded.
+    v = (math.sin(2 * th + 1.4 * math.sin(2.5 * lat)) * math.cos(1.6 * lat)
+         + 0.55 * math.sin(3 * th - 1.8 * lat + 1.1) + 0.3 * math.sin(4 * th + 3.2 * lat + 2)
+         + 0.35 * math.sin(6 * lat + 0.5))
+    return v > 0.6
+
+
+def earth_clouds():
+    """Three laps of the cloud pattern, wide enough for any point in the drift; the hooks module
+    slides the group by whole art pixels. A cloud's lower edge is a shade darker."""
+    R = EARTH_R // P
+    period = CLOUD_PERIOD // P
+    cells = {}
+    for cy in range(-R, R):
+        for cx in range(-R - 2 * period, R):
+            if cloud_on(cx, cy):
+                cells[(cx, cy)] = "#e3e8f2" if cloud_on(cx, cy + 1) else "#aab3c8"
+    return f'<g class="cl" opacity=".9">{grid_paths(cells)}</g>'
+
+
+def earth_limb():
+    """A faint dark ring at the Earth's edge, over the drifting clouds, so they round with it."""
+    ring = {(cx, cy): "#0a1634" for (cx, cy), (_, _, lvl, _) in earth_cells().items() if lvl == 1}
+    return f'<g opacity=".35">{grid_paths(ring)}</g>'
+
+
+def earth_night():
+    """The clouds, the night layer and the city lights, drawn over the day Earth.
+
+    Night: in a frame tilted NIGHT_TILT degrees, the part of each thin strip in shadow is one
+    stretch reaching in from the edge, the same fraction of every strip, which is where a
+    sphere's day/night line falls. So each strip is scaled to its own width and the hooks module
+    moves them all with one shared animation (translateX and scaleX in 0..1 units). A wider,
+    fainter set of strips beneath is the dusk. Both are clipped to the Earth's pixel outline. At
+    rest (reduced motion) the strips are empty: full daylight.
     """
     cells = earth_cells()
-    rows = {}
-    for cx, cy in cells:
-        lo, hi = rows.get(cy, (cx, cx))
-        rows[cy] = (min(lo, cx), max(hi, cx))
-    strip = lambda cls: "".join(
-        f'<g transform="translate({lo * P} {cy * P}) scale({(hi - lo + 1) * P} 1)">'
-        f'<rect width="1" height="{P}" class="{cls}" transform="scale(0 1)"/></g>'
-        for cy, (lo, hi) in sorted(rows.items()))
-    out = f'<g fill="#03061a" opacity=".38">{strip("dk")}</g><g fill="#03061a" opacity=".8">{strip("nt")}</g>'
+    reach = EARTH_R + 4  # a little past the disk, so the tilted strips cover every edge cell
+    band = P / 2
+
+    def strips(cls):
+        out = ""
+        y = -reach
+        while y < reach:
+            mid = y + band / 2
+            w = math.sqrt(max(0, reach * reach - mid * mid))
+            # Each strip overlaps the next a little, so no hairline gap shows between them; the
+            # layer fades as a whole, so the overlaps don't darken.
+            out += (f'<g transform="translate({num(-w)} {num(y - 0.4)}) scale({num(2 * w)} 1)">'
+                    f'<rect width="1" height="{num(band + 0.8)}" class="{cls}" transform="scale(0 1)"/></g>')
+            y += band
+        return out
+
+    out = (f'<clipPath id="edisk"><path d="{disk_path()}"/></clipPath>'
+           f'<g clip-path="url(#edisk)">{earth_clouds()}{earth_limb()}'
+           f'<g transform="rotate({NIGHT_TILT})">'
+           f'<g fill="#03061a" opacity=".38">{strips("dk")}</g><g fill="#03061a" opacity=".8">{strips("nt")}</g>'
+           f'</g></g>')
+    # City lights sit on land; each one's place on its tilted strip says when night reaches it.
     lights = []
+    t = math.radians(-NIGHT_TILT)
     for (cx, cy), (lat, lon, _, h) in sorted(cells.items(), key=lambda kv: (kv[0][1], kv[0][0])):
-        if is_land(lat, lon) and not is_cloud(lat, lon) and h < 0.14:
-            lo, hi = rows[cy]
-            u = round(((cx + 0.5) - lo) / (hi - lo + 1), 4)
+        if is_land(lat, lon) and h < 0.14:
+            sx, sy = (cx + 0.5) * P, (cy + 0.5) * P
+            px, py = math.cos(t) * sx - math.sin(t) * sy, math.sin(t) * sx + math.cos(t) * sy
+            w = math.sqrt(max(1e-6, reach * reach - py * py))
+            u = round(min(1, max(0, (px + w) / (2 * w))), 4)
             color = "#ffd27a" if h < 0.07 else "#e8a850"
             out += f'<rect x="{cx * P}" y="{cy * P}" width="{P}" height="{P}" fill="{color}" class="c{len(lights)}" opacity="0"/>'
             lights.append(u)
@@ -471,7 +528,7 @@ def earth_night():
     return out
 
 
-EARTH_NIGHT = {"cycle": NIGHT_CYCLE, "lights": []}
+EARTH_NIGHT = {"cycle": NIGHT_CYCLE, "lights": [], "clouds": {"cycle": CLOUD_CYCLE, "period": CLOUD_PERIOD}}
 
 
 ASTRO_PAL = {

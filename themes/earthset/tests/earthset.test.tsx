@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { earthY, nightCss, nightSpan, sceneSvg, snapPercent } from '../hooks/earth.js'
+import { cloudCss, earthY, nightCss, nightSpan, sceneSvg, snapPercent } from '../hooks/earth.js'
 import { EARTH, FX } from '../hooks/scenes.js'
 
 const BACKDROP = {
@@ -269,4 +269,21 @@ test('night sweeps across the Earth and back, along the day/night line', () => {
   expect(/infinite[^}]*-\d/.test(css) || /s -\d/.test(css)).toBe(false)
   // At rest (reduced motion) the Earth shows full daylight.
   expect(sceneSvg(20, 0)).toContain('class="nt" transform="scale(0 1)"')
+})
+
+test('the night is tilted like the old crescent, and the clouds drift a pixel at a time', () => {
+  const svg = sceneSvg(20, 0)
+
+  expect(svg).toContain('<g transform="rotate(-25)">')
+  expect(svg).toContain('clip-path="url(#edisk)"')
+  const { cycle, period } = FX.earthNight.clouds
+  const css = cloudCss(123_456_789)
+  const x0 = Number(css.match(/0%\{transform:translateX\((-?\d+)px\)/)?.[1])
+
+  // Starts on whole art pixels, laps the pattern once per cycle, one pixel per step.
+  expect(x0 % EARTH.pixel).toBe(0)
+  expect(css).toContain(`100%{transform:translateX(${x0 + period}px)}`)
+  expect(css).toContain(`animation:cl ${cycle}s steps(${period / EARTH.pixel}) infinite`)
+  // Very slow: well over ten seconds between steps.
+  expect(cycle / (period / EARTH.pixel)).toBeGreaterThan(10)
 })
