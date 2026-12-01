@@ -6,5 +6,9 @@ export declare function snapPercent(percent: number): number
 export declare function earthY(percent: number): number
 import type { EarthsetActivity } from '../types'
 
+/** Where the night lies on each pixel row (0..1) when the sun has moved `deg` degrees round. */
+export declare function nightSpan(deg: number): [number, number]
+/** The day/night cycle's CSS for a drawing at `nowMs`. */
+export declare function nightCss(nowMs: number): string
 /** The scene's SVG document for a context percentage, the clock and the session's live effects. */
 export declare function sceneSvg(percent: number, nowMs: number, activity?: EarthsetActivity): string

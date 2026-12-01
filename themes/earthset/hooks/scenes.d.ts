@@ -47,4 +47,6 @@ export declare const FX: {
   landerBeacon: Point
   /** The red light on the astronaut's backpack: x, y, width, height. */
   astroPack: [number, number, number, number]
+  /** The day/night cycle: its length in seconds, and where each city light sits on its row (0..1). */
+  earthNight: { cycle: number; lights: number[] }
 }

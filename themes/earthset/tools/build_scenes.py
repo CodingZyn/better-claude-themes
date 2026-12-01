@@ -374,6 +374,41 @@ def pixel_scene():
     return "".join(out)
 
 
+# The Earth as seen in full daylight: lit from nearly behind the viewer, darker only toward the
+# limb. Night is a separate layer the hooks module sweeps across it (see earth_night).
+DAY_LIGHT = norm((0.28, -0.32, 0.9))
+
+# One day/night cycle, in seconds; hooks/earth.js keeps the same.
+NIGHT_CYCLE = 480
+
+
+def earth_cells():
+    """Every disk cell of the Earth: (cx, cy) -> (lat, lon, brightness level, hash)."""
+    R = EARTH_R // P
+    cells = {}
+    for cy in range(-R, R):
+        for cx in range(-R, R):
+            px, py = (cx + 0.5) / R, (cy + 0.5) / R
+            d2 = px * px + py * py
+            if d2 <= 1:
+                nz = math.sqrt(1 - d2)
+                b = px * DAY_LIGHT[0] + py * DAY_LIGHT[1] + nz * DAY_LIGHT[2]
+                lvl = 3 if b > 0.62 else 2 if b > 0.3 else 1
+                lat = math.asin(max(-1, min(1, -py)))
+                lon = math.atan2(px, nz) + 0.4
+                h = (math.sin(cx * 12.9898 + cy * 78.233) * 43758.5453) % 1
+                cells[(cx, cy)] = (lat, lon, lvl, h)
+    return cells
+
+
+def is_land(lat, lon):
+    return abs(lat) <= 1.15 and land_fn(lat, lon) > 0.62
+
+
+def is_cloud(lat, lon):
+    return cloud_fn(lat, lon) > 0.72
+
+
 def pixel_earth():
     R = EARTH_R // P
     grid, glow = {}, {}
@@ -382,36 +417,61 @@ def pixel_earth():
     desert = ["#17150e", "#6a5935", "#987f50", "#c0a66a"]
     ice = ["#262f45", "#97a4bf", "#cdd6e7", "#edf1f9"]
     cloud = ["#1a2238", "#7d89a5", "#c2cbde", "#edf0f8"]
+    for (cx, cy), (lat, lon, lvl, _) in earth_cells().items():
+        if abs(lat) > 1.15:
+            col = ice[lvl]
+        elif is_land(lat, lon):
+            col = desert[lvl] if 0.15 < lat < 0.55 and land_fn(lat, lon) > 1.0 else land[lvl]
+        else:
+            col = ocean[lvl]
+        if is_cloud(lat, lon):
+            col = cloud[lvl]
+        grid[(cx, cy)] = col
     for cy in range(-R - 3, R + 3):
         for cx in range(-R - 3, R + 3):
+            if (cx, cy) in grid:
+                continue
             px, py = (cx + 0.5) / R, (cy + 0.5) / R
             d2 = px * px + py * py
-            if d2 <= 1:
-                nz = math.sqrt(1 - d2)
-                b = px * LIGHT[0] + py * LIGHT[1] + nz * LIGHT[2]
-                lvl = 3 if b > 0.6 else 2 if b > 0.33 else 1 if b > 0.08 else 0
-                lat = math.asin(max(-1, min(1, -py)))
-                lon = math.atan2(px, nz) + 0.4
-                h = (math.sin(cx * 12.9898 + cy * 78.233) * 43758.5453) % 1
-                if abs(lat) > 1.15:
-                    col = ice[lvl]
-                elif land_fn(lat, lon) > 0.62:
-                    col = desert[lvl] if 0.15 < lat < 0.55 and land_fn(lat, lon) > 1.0 else land[lvl]
-                    if lvl == 0 and h < 0.16:
-                        col = "#e8b65a"  # city lights on the night side
-                else:
-                    col = ocean[lvl]
-                if cloud_fn(lat, lon) > 0.72 and lvl > 0:
-                    col = cloud[lvl]
-                grid[(cx, cy)] = col
-            elif d2 <= (1 + 1.2 / R) ** 2:
-                b = px * LIGHT[0] + py * LIGHT[1]
-                grid[(cx, cy)] = "#5b98ea" if b > 0.15 else "#22407c"
-            elif d2 <= (1 + 2.4 / R) ** 2:
-                b = px * LIGHT[0] + py * LIGHT[1]
-                if b > 0:
-                    glow[(cx, cy)] = "#3c6fc6"
-    return f'<g opacity=".4">{grid_paths(glow)}</g>' + grid_paths(grid)
+            if 1 < d2 <= (1 + 1.2 / R) ** 2:
+                grid[(cx, cy)] = "#5b98ea" if px * DAY_LIGHT[0] + py * DAY_LIGHT[1] > -0.3 else "#3a68b8"
+            elif 1 < d2 <= (1 + 2.4 / R) ** 2:
+                glow[(cx, cy)] = "#3c6fc6"
+    return f'<g opacity=".4">{grid_paths(glow)}</g>' + grid_paths(grid) + earth_night()
+
+
+def earth_night():
+    """The night layer and the city lights, drawn over the day Earth.
+
+    Seen from the Moon, the part of each pixel row in shadow is one stretch reaching in from the
+    limb, the same fraction of the row on every row. So each row holds one strip, scaled to its
+    row: the hooks module moves every strip with one shared animation (translateX and scaleX in
+    the row's own 0..1 units), along the sphere's real day/night line. A wider, fainter strip
+    below it is the dusk. At rest (reduced motion) the strips are empty: full daylight.
+    """
+    cells = earth_cells()
+    rows = {}
+    for cx, cy in cells:
+        lo, hi = rows.get(cy, (cx, cx))
+        rows[cy] = (min(lo, cx), max(hi, cx))
+    strip = lambda cls: "".join(
+        f'<g transform="translate({lo * P} {cy * P}) scale({(hi - lo + 1) * P} 1)">'
+        f'<rect width="1" height="{P}" class="{cls}" transform="scale(0 1)"/></g>'
+        for cy, (lo, hi) in sorted(rows.items()))
+    out = f'<g fill="#03061a" opacity=".38">{strip("dk")}</g><g fill="#03061a" opacity=".8">{strip("nt")}</g>'
+    lights = []
+    for (cx, cy), (lat, lon, _, h) in sorted(cells.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+        if is_land(lat, lon) and not is_cloud(lat, lon) and h < 0.14:
+            lo, hi = rows[cy]
+            u = round(((cx + 0.5) - lo) / (hi - lo + 1), 4)
+            color = "#ffd27a" if h < 0.07 else "#e8a850"
+            out += f'<rect x="{cx * P}" y="{cy * P}" width="{P}" height="{P}" fill="{color}" class="c{len(lights)}" opacity="0"/>'
+            lights.append(u)
+    EARTH_NIGHT["lights"] = lights
+    return out
+
+
+EARTH_NIGHT = {"cycle": NIGHT_CYCLE, "lights": []}
 
 
 ASTRO_PAL = {
@@ -664,6 +724,7 @@ def fx_data():
         "alienShoulder": [14 * P, 15 * P],
         "landerBeacon": [LANDER_X + 10 * P, (LANDER_BASE // P - len(LANDER)) * P - P],
         "astroPack": astro_pack_light(),
+        "earthNight": EARTH_NIGHT,
     }
 
 

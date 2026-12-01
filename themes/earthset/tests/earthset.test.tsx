@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { earthY, sceneSvg, snapPercent } from '../hooks/earth.js'
+import { earthY, nightCss, nightSpan, sceneSvg, snapPercent } from '../hooks/earth.js'
 import { EARTH, FX } from '../hooks/scenes.js'
 
 const BACKDROP = {
@@ -252,4 +252,21 @@ test('stopping a background task sends its crawler off with a red light', async 
   await $.tool.call({ tool: 'TaskStop', task_id: 'shell-9' } as any)
 
   expect(await drawn($)).toContain('#ff5a5a')
+})
+
+test('night sweeps across the Earth and back, along the day/night line', () => {
+  expect(nightSpan(0)).toEqual([0, 0])
+  expect(nightSpan(90).map((n) => Math.round(n * 100) / 100)).toEqual([0, 0.5])
+  expect(nightSpan(180)).toEqual([0, 1])
+  expect(nightSpan(270).map((n) => Math.round(n * 100) / 100)).toEqual([0.5, 1])
+  // Every city light gets its own on and off times, and the cycle starts where the clock is,
+  // with no negative delay a redraw could lose.
+  const css = nightCss(123_456_789)
+
+  expect((css.match(/@keyframes c\d+\{/g) ?? []).length).toBe(FX.earthNight.lights.length)
+  expect(FX.earthNight.lights.length).toBeGreaterThan(10)
+  expect(css).toContain(`animation:nt ${FX.earthNight.cycle}s steps(`)
+  expect(/infinite[^}]*-\d/.test(css) || /s -\d/.test(css)).toBe(false)
+  // At rest (reduced motion) the Earth shows full daylight.
+  expect(sceneSvg(20, 0)).toContain('class="nt" transform="scale(0 1)"')
 })
