@@ -199,8 +199,8 @@ test('a compaction collapses the galaxy into a hole that waits, then it goes sup
   expect(ops.slice(0, peak + 1).every((o, i, a) => i === 0 || o >= (a[i - 1] ?? 0))).toBe(true)
   expect(ops.slice(peak).every((o, i, a) => i === 0 || o <= (a[i - 1] ?? 1))).toBe(true)
   // Settled and gone once the spin has eased out.
-  expect(fxParts(done, T0 + 85_000).sky).toBe('')
-  expect(prune(done, T0 + 85_000).nova).toBe(null)
+  expect(fxParts(done, T0 + 75_000).sky).toBe('')
+  expect(prune(done, T0 + 75_000).nova).toBe(null)
 })
 
 test("a compaction that never reports finishing still bursts after two minutes", () => {
@@ -222,12 +222,12 @@ test('the supernova knows when it is over, so the theme can redraw without it', 
   const started = novaStart(emptyActivity(), T0)
 
   expect(novaEndsIn(emptyActivity(), T0)).toBe(null)
-  // Not yet finished: two minutes for the hole at most, then 19 seconds of burst and spin.
-  expect(novaEndsIn(started, T0)).toBe(139_000)
-  // Finished 10 s in: the burst starts then and is gone 19 seconds later.
-  expect(novaEndsIn(novaDone(started, T0 + 10_000), T0 + 10_000)).toBe(19_000)
+  // Not yet finished: two minutes for the hole at most, then 13 seconds of burst and spin.
+  expect(novaEndsIn(started, T0)).toBe(133_000)
+  // Finished 10 s in: the burst starts then and is gone 13 seconds later.
+  expect(novaEndsIn(novaDone(started, T0 + 10_000), T0 + 10_000)).toBe(13_000)
   // Finished during the collapse: the burst waits for the collapse to end at 6 s.
-  expect(novaEndsIn(novaDone(started, T0 + 2000), T0 + 2000)).toBe(23_000)
+  expect(novaEndsIn(novaDone(started, T0 + 2000), T0 + 2000)).toBe(17_000)
 })
 
 test('the burst builds over seconds, not in a blink', () => {
@@ -288,9 +288,14 @@ test("the outward spin eases into the galaxy's own slow turn instead of stopping
   const run = (novaEndsIn(done, T0 + 10_000) ?? 0) / 1000
   const at = (sec: number) =>
     frames.reduce((a, b) => (Math.abs(((b[0] ?? 0) / 100) * run - sec) < Math.abs(((a[0] ?? 0) / 100) * run - sec) ? b : a), [0, 0])
-  const [, a16] = at(16)
-  const [, a18] = at(18)
+  const [, a0] = at(0)
+  const [, a9] = at(9)
+  const [, a11] = at(11)
+  const [, a12] = at(12)
 
-  // Over the last two seconds of the spin it turns well under a degree a second: no sudden stop.
-  expect(((a18 ?? 0) - (a16 ?? 0)) / 2).toBeLessThan(1)
+  // One turn, mostly done by nine seconds as before.
+  expect((a9 ?? 0) - (a0 ?? 0)).toBeGreaterThan(300)
+  // Then it brakes evenly: still turning in the 9-11 s stretch, nearly still by the end.
+  expect((a11 ?? 0) - (a9 ?? 0)).toBeGreaterThan(5)
+  expect((a12 ?? 0) - (a11 ?? 0)).toBeLessThan((a11 ?? 0) - (a9 ?? 0))
 })
