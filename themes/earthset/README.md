@@ -5,6 +5,8 @@ An animated pixel-art backdrop for the Claude desktop app's Code tab. An astrona
 ## Readability
 
 - A dark veil over the whole scene keeps white text easy to read.
+- **Messages, kept quiet:** your own sit in a dark navy bubble with a faint violet edge and softly rounded corners, and each run of Claude's words on a barely-there dark panel, so the text stays crisp over Earth and the galaxy. Both keep the theme's text color and the app's own fonts and sizes, and stay real text: selecting, copying and finding work as always.
+- **The working spinner speaks space**, but only where it would say nothing of what Claude is doing. On the desktop the line says what each step is doing ("Creating notes.md") and falls back to "Working" when there's nothing to say: only that fallback changes, to a word for the kind of step (thinking "Stargazing" or "Asking the aliens", working "Deploying the rover", answering "Transmitting"). In the terminal its playful verb changes the same way, while its messages are left alone. The words stay the same through a turn and change from one to the next, and `/earthset off` brings back the app's own.
 - The desktop app draws the scene across the whole window, but paints the left sidebar and the right panel solid on top of it. A mod can't make them see-through: theme colors must be six-digit hex, and the glass setting doesn't reach those panels. Instead, the theme paints them in the scene's night-sky color (`#070712`), so they read as more sky rather than a seam.
 
 It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.set` and draws the `Backdrop` render site. The terminal and editors draw no backdrop, so there it does nothing visible.
@@ -109,6 +111,7 @@ To try changes from a local copy, start a session with `claude --plugin-dir <pat
 | `hooks/hooks.json` | Names the hooks module |
 | `hooks/register.tsx` | The mod: theme, Earth tracking, `/earthset` command, Backdrop drawing |
 | `hooks/earth.js` | Maps a percentage to the Earth's position and fills the SVG template |
+| `hooks/spinner.js` | The working spinner's space words, and when they may replace the app's own |
 | `hooks/activity.js` | The session effects: rovers, rockets, shooting stars and the crew, as plain functions, and the supernova's clock |
 | `hooks/nova.ts` | The supernova: a GPU shader the app plays over the scene while the context window compacts |
 | `hooks/scenes.js` | Generated. The scene's SVG template |

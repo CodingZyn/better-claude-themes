@@ -3,6 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { NOVA_LEAD, emptyActivity, novaStart } from '../hooks/activity.js'
 import { cloudCss, earthY, fuelColor, fuelSvg, nightCss, nightSpan, sceneSvg, snapPercent, stillCss, twinkle } from '../hooks/earth.js'
 import { EARTH, FX } from '../hooks/scenes.js'
+import { SPACE_WORDS } from '../hooks/spinner.js'
 
 const BACKDROP = {
   plugin: 'earthset',
@@ -490,7 +491,7 @@ test('the fuel gauge is full and green with nothing used, and shrinks to a red s
   const [r50, g50, b50] = rgb(fuelColor(50))
   const [r99, g99] = rgb(fuelColor(99))
 
-  expect(g0 > 150 && (r0 ?? 0) < 80).toBe(true)
+  expect((g0 ?? 0) > 150 && (r0 ?? 0) < 80).toBe(true)
   expect((r50 ?? 0) > 150 && (g50 ?? 0) > 150 && (b50 ?? 0) < 80).toBe(true)
   expect((r99 ?? 0) > 150 && (g99 ?? 0) < 80).toBe(true)
   expect(fuelColor(100)).toBe(fuelColor(99))
@@ -521,6 +522,64 @@ test('the fuel gauge follows the 5-hour limit after each reply, and /earthset fu
 
   expect(String(reply.text)).toContain('40% of the 5-hour limit used')
   expect(gaugeIn((await backdrop($)).svg)).toEqual({ cells: 8, color: fuelColor(40) })
+})
+
+test('the spinner speaks space only where it would say nothing of what Claude is doing', async ($, on) => {
+  agents = []
+  engine(on, { value: 10 }, [])
+  // What the theme hands the engine to draw.
+  const words: string[] = []
+
+  on('ui.render', { component: 'Spinner' }, (_: unknown, e: any, next: any) => {
+    words.push(e.props.word)
+
+    return next(e)
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const draw = async (props: { word: string; mode: string; message?: string }, surface = 'desktop') => {
+    const ui: any = await $.ui.mount({ plugin: 'earthset', component: 'Spinner', requestId: 'spinner', surface, props: { message: null, suffix: '…', ...props } } as any)
+
+    await ui.drawn()
+    await ui.unmount()
+
+    return words[words.length - 1]
+  }
+
+  // The desktop's "Working" says nothing, so it gets a word for its kind of step.
+  const thinking = await draw({ word: 'Working', mode: 'thinking' })
+
+  expect(SPACE_WORDS.thinking).toContain(thinking)
+  expect(SPACE_WORDS['tool-use']).toContain(await draw({ word: 'Working', mode: 'tool-use' }))
+  // The same word all through a turn; the next turn, another.
+  expect(await draw({ word: 'Working', mode: 'thinking' })).toBe(thinking)
+  await $.turn.start({ turnId: 't2', prompt: 'next' } as any)
+  const next = await draw({ word: 'Working', mode: 'thinking' })
+
+  expect(SPACE_WORDS.thinking).toContain(next)
+  expect(next === thinking).toBe(false)
+  // A step that says what it is doing, or a message, is left as it is.
+  expect(await draw({ word: 'Creating notes.md', mode: 'tool-use' })).toBe('Creating notes.md')
+  expect(await draw({ word: 'Working', mode: 'thinking', message: 'Compacting conversation' })).toBe('Working')
+  // The terminal's playful verb says nothing, so it goes; elsewhere an unknown word stays.
+  expect(SPACE_WORDS.responding).toContain(await draw({ word: 'Sauteing', mode: 'responding' }, 'terminal'))
+  expect(await draw({ word: 'Sauteing', mode: 'responding' }, 'vscode')).toBe('Sauteing')
+  // With the theme off, the app's own words come back.
+  await $.command.run({ command: 'earthset', args: 'off' } as any)
+  expect(await draw({ word: 'Working', mode: 'thinking' })).toBe('Working')
+})
+
+test('the messages are styled quietly: a navy bubble with a faint violet edge, and a faint panel', async ($, on) => {
+  const themes: any[] = []
+
+  engine(on, { value: 10 }, themes)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const style = themes[0]?.style
+
+  expect(style?.UserMessage).toEqual({ color: 'text-primary', backgroundColor: '#12142ce6', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 })
+  expect(style?.AssistantMessage?.color).toBe('text-primary')
+  expect(style?.AssistantMessage?.backgroundColor).toBe('#0707124d')
+  // The app's own fonts and sizes.
+  expect(style?.Text).toBe(undefined)
 })
 
 test('/earthset nova plays a pretend compaction', async ($, on) => {

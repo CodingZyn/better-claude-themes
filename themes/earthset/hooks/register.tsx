@@ -5,6 +5,7 @@ import type { EarthsetActivity } from '../types'
 import { DEMO, NOVA_LEAD, addRocket, addStar, agentEnded, compacted, emptyActivity, gitLaunches, novaClock, novaDone, novaMode, novaNext, novaStart, prune, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
 import { sceneSvg, snapPercent } from './earth.js'
 import { makeColors } from './make-colors.js'
+import { spaceWord } from './spinner.js'
 import { ALT } from './scenes.js'
 
 const SCENE_NAME = 'earthset'
@@ -47,16 +48,30 @@ const { theme, problems } = makeColors({
 
 // No blur on the glass: blurring a moving backdrop costs work on every change beneath it.
 // A light veil on the panels the app frosts; the side panels are not among them.
+// The messages, kept quiet: your own in a dark navy bubble with a faint violet edge, and each run of
+// Claude's words on a barely-there dark panel, so the text stays crisp over Earth and the galaxy.
+// Both keep the theme's own text color and the app's fonts.
 const LOOK: ThemeSetArgs = {
   colors: theme,
   backdrop: { scene: SCENE_NAME, glass: { blur: 0, tint: '#070712', opacity: 0.3 } },
+  style: {
+    UserMessage: { color: 'text-primary', backgroundColor: '#12142ce6', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 },
+    AssistantMessage: { color: 'text-primary', backgroundColor: '#0707124d', radius: 10, paddingX: 12, paddingY: 8 },
+  },
 }
+
+// Whether the theme is on, for the spinner's words (read at start and by the on/off commands), and
+// the main conversation's turns so far, which picks the words for each turn.
+let themeOn = true
+let spinnerTurn = 0
 
 const HELP =
   'Earthset commands: /earthset demo (play every effect once), /earthset nova (play a compaction supernova), /earthset off, /earthset on, /earthset 0-100 (pin Earth to a percentage to preview), /earthset live (follow the context window again), /earthset fuel 0-100 (pin the lander\'s fuel gauge to a share of the 5-hour limit used, to preview it), /earthset fuel live (follow the limit again).'
 
 async function isOn($: EngineInterface): Promise<boolean> {
-  return (await $.store.get('isOn')) !== false
+  themeOn = (await $.store.get('isOn')) !== false
+
+  return themeOn
 }
 
 async function applyLook($: EngineInterface): Promise<void> {
@@ -242,6 +257,7 @@ export const register: Register = on => {
     const result = await next(e)
 
     if (e.agentId === undefined) {
+      spinnerTurn += 1
       await changeActivity($, (act) => setCrew(act, 'working'))
     }
 
@@ -393,12 +409,14 @@ export const register: Register = on => {
     }
     if (arg === 'off') {
       await $.store.set('isOn', false)
+      themeOn = false
       await $.theme.clear()
 
       return { text: 'Earthset is off, and stays off in new sessions until you run /earthset on.' }
     }
     if (arg === 'on') {
       await $.store.set('isOn', true)
+      themeOn = true
       await applyLook($)
 
       return { text: await summary($) }
@@ -433,6 +451,15 @@ export const register: Register = on => {
     }
 
     return { text: `${await summary($)}\n${HELP}` }
+  })
+
+  // The working spinner speaks space, but only where it would say nothing of what Claude is doing:
+  // the desktop's "Working" and the terminal's playful verb (hooks/spinner.js). A step's own words
+  // and any message are left as they are.
+  on('ui.render', { component: 'Spinner' }, ($, e, next) => {
+    const word = themeOn ? spaceWord(e.props, e.surface, spinnerTurn) : null
+
+    return word === null ? next(e) : next({ ...e, props: { ...e.props, word } })
   })
 
   // Drawn as a plain image; the scene's own CSS twinkles the stars and turns the galaxy.

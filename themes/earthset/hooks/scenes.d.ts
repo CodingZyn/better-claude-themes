@@ -15,8 +15,9 @@ export declare const EARTH: {
 export declare const ALT: string
 /**
  * The SVG template; `__EY__` is the Earth's centre height and `__GA__` the galaxy's angle
- * now, in degrees. `__FXCSS__`, `__SKYFX__`, `__EARTHFX__`, `__CREW__` and `__ROVERS__` take the
- * session's live effects (hooks/activity.js).
+ * now, in degrees. `__CSS__` takes the whole style; `__SKYFX__`, `__EARTHFX__`, `__CREW__` and
+ * `__ROVERS__` the session's live effects (hooks/activity.js); `__NT__`, `__DK__`, `__CL__`,
+ * `__L<n>__` and `__T<n>__` where each moving part rests; `__FUEL__` the lander's fuel gauge.
  */
 export declare const TEMPLATE: string
 type Point = [number, number]
@@ -51,4 +52,10 @@ export declare const FX: {
   /** The galaxy's centre. */
   galaxy: Point
   earthNight: { cycle: number; lights: number[]; clouds: { cycle: number; period: number } }
+  /** The lander's fuel gauge: its left cell's x and y, and how many cells long it is. */
+  fuelGauge: [number, number, number]
+  /** The twinkling star groups: each one's period and phase offset, in seconds. */
+  twinkle: [number, number][]
+  /** The scene's own motion CSS, for a moving drawing. */
+  motionCss: string
 }
