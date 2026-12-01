@@ -256,18 +256,26 @@ test('every supernova part rests at its finished, invisible look', () => {
   }
 })
 
-test('the swirl is one slow turn on the way in and none on the way out', () => {
+test('the swirl is one slow turn on the way in and one easing turn on the way out', () => {
   const started = novaStart(emptyActivity(), T0)
-  const turnIn = fxParts(started, T0).css.match(/@keyframes nw\{(.*?)\}\}/)?.[1] ?? ''
-  const angles = [...turnIn.matchAll(/rotate\(([0-9.]+)deg\)/g)].map((m) => Number(m[1]))
+  const spiral = fxParts(started, T0).css.match(/@keyframes nw\{(.*?)\}\}/)?.[1] ?? ''
+  const angles = [...spiral.matchAll(/rotate\(([0-9.]+)deg\)/g)].map((m) => Number(m[1]))
 
-  expect(Math.max(...angles)).toBe(360)
-  // Eased: the first and last stretches turn far less than the middle ones.
-  const turns = angles.slice(1).map((a, i) => a - (angles[i] ?? 0)).filter((d) => d > 0)
+  // The way in ends at one full turn (the turn out, already set for the latest the burst could
+  // come, follows later in the same run).
+  const turnIn = angles.slice(0, angles.indexOf(360) + 1)
+
+  expect(turnIn.length).toBeGreaterThan(2)
+  // Eased: the first stretch turns far less than the fastest.
+  const turns = turnIn.slice(1).map((a, i) => a - (turnIn[i] ?? 0)).filter((d) => d > 0)
 
   expect((turns[0] ?? 0) < Math.max(...turns) / 3).toBe(true)
-  // After the burst begins, the swirl holds still at one full turn.
+  // On the way out: from one full turn to two, fastest at the burst and slowing to a stop.
   const out = fxParts(novaDone(started, T0 + 10_000), T0 + 10_000).css.match(/@keyframes nw\{(.*?)\}\}/)?.[1] ?? ''
+  const outAngles = [...out.matchAll(/rotate\(([0-9.]+)deg\)/g)].map((m) => Number(m[1]))
+  const outTurns = outAngles.slice(1).map((a, i) => a - (outAngles[i] ?? 0)).filter((d) => d > 0)
 
-  expect([...new Set([...out.matchAll(/rotate\(([0-9.]+)deg\)/g)].map((m) => m[1]))]).toEqual(['360'])
+  expect(outAngles[0]).toBe(360)
+  expect(outAngles[outAngles.length - 1]).toBe(720)
+  expect((outTurns[0] ?? 0) > (outTurns[outTurns.length - 1] ?? 0)).toBe(true)
 })
