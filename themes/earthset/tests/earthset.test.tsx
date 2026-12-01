@@ -89,8 +89,9 @@ test('the scene fills its tokens and stays inside what the engine draws', () => 
   // The galaxy turns once in 10 minutes and the stars twinkle, all on a 0.1 s tick.
   expect(svg).toContain('animation:sp 600s steps(6000)')
   expect(svg).toContain('animation:tw 5s steps(50)')
-  // The galaxy carries on where the clock says after a redraw: 1234.567 s is 34.5 s into a turn.
-  expect(sceneSvg(0, 1_234_567)).toContain('animation-delay:-34.5s')
+  // The galaxy starts each drawing at the angle the clock says: 1234.567 s is 34.567 s into a
+  // 600 s turn, 20.74 degrees.
+  expect(sceneSvg(0, 1_234_567)).toContain('rotate(20.74)')
 })
 
 test('the theme is set at start and the Earth follows the context window after a request', async ($, on) => {

@@ -14,8 +14,8 @@ export declare const EARTH: {
 /** What the scene shows, for a reader that cannot see it. */
 export declare const ALT: string
 /**
- * The SVG template; `__EY__` is the Earth's centre height and `__GD__` the galaxy's delay in
- * seconds. `__FXCSS__`, `__SKYFX__`, `__EARTHFX__`, `__CREW__` and `__ROVERS__` take the
+ * The SVG template; `__EY__` is the Earth's centre height and `__GA__` the galaxy's angle
+ * now, in degrees. `__FXCSS__`, `__SKYFX__`, `__EARTHFX__`, `__CREW__` and `__ROVERS__` take the
  * session's live effects (hooks/activity.js).
  */
 export declare const TEMPLATE: string
@@ -24,6 +24,11 @@ type Point = [number, number]
 export declare const FX: {
   rover: string
   roverLight: Point
+  /** A background agent's rover, and where its light sits. */
+  bgRover: string
+  bgRoverLight: Point
+  /** Where a rover parks in each lane while its agent runs. */
+  parks: number[]
   roverSize: Point
   /** Each rover lane's top, in viewBox units. */
   lanes: number[]

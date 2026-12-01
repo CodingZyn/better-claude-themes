@@ -2,10 +2,8 @@ import type { EarthsetActivity } from '../types'
 
 export declare const LIMITS: { lanes: number; rockets: number; stars: number }
 export declare function emptyActivity(): EarthsetActivity
-export declare function workX(calls: number): number
 export declare function prune(act: EarthsetActivity, now: number): EarthsetActivity
-export declare function spawnAgent(act: EarthsetActivity, id: string, now: number): EarthsetActivity
-export declare function agentToolCall(act: EarthsetActivity, id: string, now: number): EarthsetActivity
+export declare function spawnAgent(act: EarthsetActivity, id: string, now: number, background?: boolean): EarthsetActivity
 export declare function agentEnded(act: EarthsetActivity, id: string, now: number, failed?: boolean): EarthsetActivity
 export declare function reconcile(
   act: EarthsetActivity,

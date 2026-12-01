@@ -24,16 +24,16 @@ export function earthY(percent) {
 
 /**
  * The scene as an SVG document. `nowMs` keeps the galaxy's slow turn going
- * across redraws: its delay is how far into the turn the clock already is,
- * on the 0.1 s tick every other motion in the scene shares.
+ * across redraws: the drawing starts it at the angle the clock says it has
+ * reached, so a redraw never turns it back.
  */
 export function sceneSvg(percent, nowMs, activity) {
   // Whole art pixels, so the Earth stays on the scene's pixel grid.
   const y = Math.round(earthY(percent) / EARTH.pixel) * EARTH.pixel
-  const delay = -Math.floor(((nowMs / 1000) % GALAXY_TURN) * 10) / 10
+  const angle = Math.round((((nowMs / 1000) % GALAXY_TURN) / GALAXY_TURN) * 36000) / 100
 
   const fx = activity ? fxParts(activity, nowMs) : { css: '', sky: '', earth: '', crew: '', rovers: '' }
-  const fill = { __EY__: String(Math.round(y)), __GD__: String(delay), __FXCSS__: fx.css, __SKYFX__: fx.sky, __EARTHFX__: fx.earth, __CREW__: fx.crew, __ROVERS__: fx.rovers }
+  const fill = { __EY__: String(Math.round(y)), __GA__: String(angle), __FXCSS__: fx.css, __SKYFX__: fx.sky, __EARTHFX__: fx.earth, __CREW__: fx.crew, __ROVERS__: fx.rovers }
 
-  return TEMPLATE.replace(/__(EY|GD|FXCSS|SKYFX|EARTHFX|CREW|ROVERS)__/g, (token) => fill[token])
+  return TEMPLATE.replace(/__(EY|GA|FXCSS|SKYFX|EARTHFX|CREW|ROVERS)__/g, (token) => fill[token])
 }

@@ -1,19 +1,22 @@
 // Live session effects for Earthset, as plain functions of a state value and the clock:
-// - a rover for each subagent, at most three on screen; it creeps forward as the agent works,
-//   and drives off the right edge when the agent finishes, fails or goes away;
+// - a rover for each subagent, at most three on screen: it rolls in from the left, parks while
+//   its agent runs, and drives off the right edge when the agent finishes, fails or goes away.
+//   A regular subagent's rover is white with a blue solar panel; a background agent's is a gold
+//   cargo crawler on treads with a dish;
 // - a rocket leaving the Earth for each git commit (small, white and red) and push (long,
 //   silver-blue with a cool flame);
 // - a slow shooting star for each message you send;
 // - the crew: the astronaut's helmet light pulses while Claude works, and the alien turns to
 //   you and waves while Claude waits on your answer.
-// The hooks module keeps the state and calls these; every motion here is drawn by the scene's
-// own CSS from timestamps, so a redraw never restarts it, and every step lands on the 0.1 s tick.
+// The hooks module keeps the state and calls these. Every one-shot motion is drawn from where
+// it is at the moment of drawing, over what is left of it, so a redraw can never send anything
+// back; every step lands on a 0.1 s tick.
 import { EARTH, FX } from './scenes.js'
 
 export const LIMITS = { lanes: 3, rockets: 3, stars: 3 }
 
 // Viewbox units per second: slow, so motion stays calm.
-const SPEED = { enter: 30, work: 20, exit: 34 }
+const SPEED = { enter: 36, exit: 40 }
 const ROCKETS = {
   commit: { dur: 18, dist: 560, dir: [-0.33, -1] },
   push: { dur: 22, dist: 700, dir: [0.12, -1] },
@@ -44,14 +47,6 @@ function moveTo(agent, to, now, speed) {
   return { ...agent, move: { from: r1(from), to: r1(to), at: now, dur } }
 }
 
-// Activity, not progress: no one knows how much an agent has left, so the rover eases toward
-// the far end with each tool call and only gets there by leaving when the agent is done.
-export function workX(calls) {
-  const [, start, end] = FX.track
-
-  return start + (end - start) * (1 - Math.exp(-calls / 10))
-}
-
 function freeLane(agents) {
   for (let lane = 0; lane < LIMITS.lanes; lane++) {
     if (!agents.some((a) => a.lane === lane && a.status === 'running')) {
@@ -74,33 +69,21 @@ export function prune(act, now) {
   }
 }
 
-export function spawnAgent(act, id, now) {
+// A subagent starts: its rover rolls in to its lane's parking spot, or waits for a free lane.
+export function spawnAgent(act, id, now, background = false) {
   act = prune(act, now)
   if (act.agents.some((a) => a.id === id)) {
     return act
   }
-  let agent = { id, lane: freeLane(act.agents), calls: 0, status: 'running', move: null }
+  let agent = { id, bg: background, lane: freeLane(act.agents), status: 'running', move: null }
 
   if (agent.lane >= 0) {
-    agent = moveTo(agent, workX(0), now, SPEED.enter)
+    agent = moveTo(agent, FX.parks[agent.lane], now, SPEED.enter)
   }
   return { ...act, agents: [...act.agents, agent] }
 }
 
-export function agentToolCall(act, id, now) {
-  return {
-    ...act,
-    agents: act.agents.map((a) => {
-      if (a.id !== id || a.status !== 'running') {
-        return a
-      }
-      const next = { ...a, calls: a.calls + 1 }
-
-      return next.lane >= 0 ? moveTo(next, workX(next.calls), now, SPEED.work) : next
-    }),
-  }
-}
-
+// A subagent ends: its rover drives off the right edge from wherever it is.
 export function agentEnded(act, id, now, failed = false) {
   const ending = act.agents.find((a) => a.id === id && a.status === 'running')
 
@@ -120,7 +103,7 @@ export function agentEnded(act, id, now, failed = false) {
     const waiting = agents.find((a) => a.lane < 0 && a.status === 'running')
 
     if (waiting) {
-      agents = agents.map((a) => (a === waiting ? moveTo({ ...a, lane: ending.lane }, workX(a.calls), now, SPEED.enter) : a))
+      agents = agents.map((a) => (a === waiting ? moveTo({ ...a, lane: ending.lane }, FX.parks[ending.lane], now, SPEED.enter) : a))
     }
   }
   return prune({ ...act, agents }, now)
@@ -175,18 +158,25 @@ export function gitLaunches(command) {
 
 // ---------------------------------------------------------------- drawing
 
-// A looping animation's delay from the clock, so a redraw carries on where it was.
+// A looping animation's delay from the clock, so a redraw usually carries on where it was.
 const loopDelay = (period, now) => -r1((now / 1000) % period)
 
-// Keyframes sampled from fn(k) for k in 0..1, each segment stepping on the 0.1 s tick.
-function sampled(name, dur, samples, fn) {
-  const frames = Array.from({ length: samples + 1 }, (_, j) => `${r1((j / samples) * 100)}%{${fn(j / samples)}}`).join('')
+// A one-shot motion from where it is now to its end: keyframes sample frame(t) over what is left
+// of t in 0..1, and the animation runs only for the seconds left, from its first frame. Nothing
+// depends on a negative delay, so a redraw that restarts the scene's animations can't rewind it.
+function rest(name, total, elapsed, samples, frame) {
+  const k0 = clamp01(elapsed / total)
+  const left = r1(total - elapsed)
 
-  return { css: `@keyframes ${name}{${frames}}`, steps: Math.max(1, Math.round(dur / samples / 0.1)) }
+  if (left < 0.1) {
+    return null
+  }
+  const frames = Array.from({ length: samples + 1 }, (_, j) => `${r1((j / samples) * 100)}%{${frame(k0 + ((1 - k0) * j) / samples)}}`).join('')
+
+  return { css: `@keyframes ${name}{${frames}}`, style: `animation:${name} ${left}s steps(${Math.max(1, Math.round(left / samples / 0.1))}) 1 forwards` }
 }
 
 function drawRovers(act, now, out) {
-  const [lx, ly] = FX.roverLight
   let i = 0
 
   // Lower lanes are nearer, so they draw last, in front.
@@ -196,20 +186,17 @@ function drawRovers(act, now, out) {
     }
     const y = FX.lanes[a.lane]
     const m = a.move
-    const elapsed = (now - m.at) / 1000
-    let style = ''
-
-    if (elapsed < m.dur) {
-      const name = `rv${i++}`
-      const k = sampled(name, m.dur, 8, (t) => `transform:translate(${r1(m.from + (m.to - m.from) * smooth(t))}px,${y}px)`)
-
-      out.css += k.css
-      style = ` style="animation:${name} ${m.dur}s steps(${k.steps}) -${r1(elapsed)}s 1 forwards"`
-    }
+    const xAt = (t) => r1(m.from + (m.to - m.from) * smooth(t))
+    const glide = rest(`rv${i++}`, m.dur, (now - m.at) / 1000, 8, (t) => `transform:translate(${xAt(t)}px,${y}px)`)
+    const [lx, ly] = a.bg ? FX.bgRoverLight : FX.roverLight
     const light = a.status === 'failed' ? '#ff5a5a' : a.status === 'done' ? '#eef2ff' : '#7dff9a'
     const blink = a.status === 'done' ? '' : ' class="lp"'
 
-    out.rovers += `<g transform="translate(${r1(posAt(m, now))} ${y})"${style}>${FX.rover}<rect x="${lx}" y="${ly}" width="5" height="5" fill="${light}"${blink}/></g>`
+    if (glide) {
+      out.css += glide.css
+    }
+    out.rovers += `<g transform="translate(${r1(posAt(m, now))} ${y})"${glide ? ` style="${glide.style}"` : ''}>` +
+      `${a.bg ? FX.bgRover : FX.rover}<rect x="${lx}" y="${ly}" width="5" height="5" fill="${light}"${blink}/></g>`
   }
   // Agents waiting for a free lane: the lander's beacon glows amber.
   if (act.agents.some((a) => a.lane < 0 && a.status === 'running')) {
@@ -226,7 +213,7 @@ function drawRockets(act, now, out) {
     const spec = ROCKETS[r.kind]
     const elapsed = (now - r.at) / 1000
 
-    if (!spec || elapsed < 0 || elapsed >= spec.dur) {
+    if (!spec || elapsed < 0) {
       continue
     }
     const len = Math.hypot(spec.dir[0], spec.dir[1])
@@ -238,18 +225,21 @@ function drawRockets(act, now, out) {
       const d = spec.dist * t * t
       const o = t < 0.08 ? t / 0.08 : t > 0.82 ? (1 - t) / 0.18 : 1
 
-      return { x: r1(dx * d), y: r1(startY + dy * d), o: r1(o * 100) / 100 }
+      return { x: r1(dx * d), y: r1(startY + dy * d), o: Math.round(o * 100) / 100 }
     }
-    const name = `rk${i++}`
-    const k = sampled(name, spec.dur, 12, (t) => { const p = at(t); return `transform:translate(${p.x}px,${p.y}px) rotate(${angle}deg);opacity:${p.o}` })
-    const now0 = at(elapsed / spec.dur)
+    const flight = rest(`rk${i++}`, spec.dur, elapsed, 12, (t) => { const p = at(t); return `transform:translate(${p.x}px,${p.y}px) rotate(${angle}deg);opacity:${p.o}` })
+
+    if (!flight) {
+      continue
+    }
+    const p0 = at(elapsed / spec.dur)
     const flame = r.kind === 'push' ? FX.pushFlame : FX.commitFlame
     const trail = r.kind === 'push'
       ? [0.45, 0.28, 0.14].map((o, j) => `<rect x="${w / 2 - 5}" y="${h + 25 + j * 14}" width="10" height="10" fill="#6ae6ff" opacity="${o}"/>`).join('')
       : ''
 
-    out.css += k.css
-    out.earth += `<g transform="translate(${now0.x} ${now0.y}) rotate(${angle})" opacity="${now0.o}" style="animation:${name} ${spec.dur}s steps(${k.steps}) -${r1(elapsed)}s 1 forwards">` +
+    out.css += flight.css
+    out.earth += `<g transform="translate(${p0.x} ${p0.y}) rotate(${angle})" opacity="${p0.o}" style="${flight.style}">` +
       `<g transform="translate(${-w / 2} ${-h / 2})">${FX[r.kind === 'push' ? 'pushRocket' : 'commitRocket']}<g transform="translate(0 ${h})" class="fl">${flame}</g>${trail}</g></g>`
   }
 }
@@ -260,7 +250,7 @@ function drawStars(act, now, out) {
   for (const s of act.stars) {
     const elapsed = (now - s.at) / 1000
 
-    if (elapsed < 0 || elapsed >= STAR_DUR) {
+    if (elapsed < 0) {
       continue
     }
     const x0 = 220 + ((s.seed * 37) % 780)
@@ -269,15 +259,18 @@ function drawStars(act, now, out) {
       const k = smooth(t)
       const o = t < 0.12 ? t / 0.12 : t > 0.6 ? (1 - t) / 0.4 : 1
 
-      return { x: r1(x0 + 440 * k), y: r1(y0 + 140 * k), o: r1(o * 100) / 100 }
+      return { x: r1(x0 + 440 * k), y: r1(y0 + 140 * k), o: Math.round(o * 100) / 100 }
     }
-    const name = `ss${i++}`
-    const k = sampled(name, STAR_DUR, 10, (t) => { const p = at(t); return `transform:translate(${p.x}px,${p.y}px) rotate(18deg);opacity:${p.o}` })
+    const glide = rest(`ss${i++}`, STAR_DUR, elapsed, 10, (t) => { const p = at(t); return `transform:translate(${p.x}px,${p.y}px) rotate(18deg);opacity:${p.o}` })
+
+    if (!glide) {
+      continue
+    }
     const p0 = at(elapsed / STAR_DUR)
     const tail = [0.6, 0.42, 0.28, 0.16, 0.08].map((o, j) => `<rect x="${-10 - j * 9}" y="0" width="9" height="4" fill="#dfe8ff" opacity="${o}"/>`).join('')
 
-    out.css += k.css
-    out.sky += `<g transform="translate(${p0.x} ${p0.y}) rotate(18)" opacity="${p0.o}" style="animation:${name} ${STAR_DUR}s steps(${k.steps}) -${r1(elapsed)}s 1 forwards"><rect x="-1" y="-1" width="6" height="6" fill="#ffffff"/>${tail}</g>`
+    out.css += glide.css
+    out.sky += `<g transform="translate(${p0.x} ${p0.y}) rotate(18)" opacity="${p0.o}" style="${glide.style}"><rect x="-1" y="-1" width="6" height="6" fill="#ffffff"/>${tail}</g>`
   }
 }
 
@@ -304,10 +297,10 @@ export function fxParts(act, now) {
   drawRockets(act, now, out)
   drawCrew(act, now, out)
   drawRovers(act, now, out)
-  // Looping motions take their phase from the clock: a redraw never makes every star flash at once.
+  // Looping motions take their phase from the clock, so a redraw doesn't make every star flash at once.
   out.css +=
-    `.t1{animation-delay:${r1(loopDelay(5, now))}s}.t2{animation-delay:${r1(loopDelay(7, now))}s}` +
-    `.t3{animation-delay:${r1(loopDelay(9, now))}s}.t4{animation-delay:${r1(loopDelay(11, now))}s}` +
+    `.t1{animation-delay:${loopDelay(5, now)}s}.t2{animation-delay:${loopDelay(7, now)}s}` +
+    `.t3{animation-delay:${loopDelay(9, now)}s}.t4{animation-delay:${loopDelay(11, now)}s}` +
     `.lp{animation:lp 2.4s steps(24) ${loopDelay(2.4, now)}s infinite}@keyframes lp{0%,100%{opacity:1}50%{opacity:.3}}` +
     `.fl{animation:fl 1.2s steps(12) ${loopDelay(1.2, now)}s infinite}@keyframes fl{0%,100%{opacity:1}50%{opacity:.55}}` +
     `.wv{animation:wv 3.2s steps(32) ${loopDelay(3.2, now)}s infinite}@keyframes wv{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(22deg)}}`

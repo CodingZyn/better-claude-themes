@@ -4,7 +4,6 @@ import {
   addRocket,
   addStar,
   agentEnded,
-  agentToolCall,
   emptyActivity,
   fxParts,
   gitLaunches,
@@ -12,11 +11,12 @@ import {
   reconcile,
   setCrew,
   spawnAgent,
-  workX,
 } from '../hooks/activity.js'
 import { FX } from '../hooks/scenes.js'
 
 const T0 = 1_000_000
+
+const roversIn = (svg: string) => svg.split(FX.rover).length - 1 + (svg.split(FX.bgRover).length - 1)
 
 test('at most three rovers take lanes; the rest wait in the lander', () => {
   let act = emptyActivity()
@@ -27,24 +27,30 @@ test('at most three rovers take lanes; the rest wait in the lander', () => {
   expect(act.agents.map((a) => a.lane)).toEqual([0, 1, 2, -1])
   const fx = fxParts(act, T0)
 
-  expect(fx.rovers.split(FX.rover).length - 1).toBe(3)
+  expect(roversIn(fx.rovers)).toBe(3)
   // The lander's beacon glows amber for the one waiting.
   expect(fx.rovers).toContain('#ffb84a')
 })
 
-test("a rover creeps forward with its agent's tool calls but never reaches the end", () => {
-  let act = spawnAgent(emptyActivity(), 'a', T0)
-  let last = act.agents[0]?.move?.to ?? 0
+test('a rover rolls in to its parking spot and stays there while its agent runs', () => {
+  const act = spawnAgent(emptyActivity(), 'a', T0)
+  const move = act.agents[0]?.move
 
-  for (let i = 1; i <= 60; i++) {
-    act = agentToolCall(act, 'a', T0 + i * 1000)
-    const to = act.agents[0]?.move?.to ?? 0
+  expect(move?.from).toBe(FX.track[0])
+  expect(move?.to).toBe(FX.parks[0])
+  // Long after it parked, it is drawn standing still at its spot.
+  const parked = fxParts(act, T0 + 600_000).rovers
 
-    expect(to).toBeGreaterThanOrEqual(last)
-    last = to
-  }
-  expect(last).toBeLessThan(FX.track[2] + 1)
-  expect(workX(0)).toBe(FX.track[1])
+  expect(parked).toContain(`translate(${FX.parks[0]} ${FX.lanes[0]})`)
+  expect(parked.includes('animation:rv')).toBe(false)
+})
+
+test('background agents get the gold crawler, regular ones the white rover', () => {
+  const act = spawnAgent(spawnAgent(emptyActivity(), 'fg', T0, false), 'bg', T0, true)
+  const svg = fxParts(act, T0 + 1000).rovers
+
+  expect(svg.split(FX.rover).length - 1).toBe(1)
+  expect(svg.split(FX.bgRover).length - 1).toBe(1)
 })
 
 test('a finished agent drives off the right edge, frees its lane, and is gone after', () => {
@@ -53,18 +59,36 @@ test('a finished agent drives off the right edge, frees its lane, and is gone af
   for (const id of ['a', 'b', 'c', 'd']) {
     act = spawnAgent(act, id, T0)
   }
-  act = agentEnded(act, 'b', T0 + 10_000)
+  act = agentEnded(act, 'b', T0 + 60_000)
   const b = act.agents.find((a) => a.id === 'b')
   const d = act.agents.find((a) => a.id === 'd')
 
+  expect(b?.move?.from).toBe(FX.parks[1])
   expect(b?.move?.to).toBe(FX.track[3])
   expect(b?.status).toBe('done')
   expect(d?.lane).toBe(1)
-  // Once its exit drive is over, it no longer exists.
-  const exitEnds = T0 + 10_000 + (b?.move?.dur ?? 0) * 1000
+  expect(d?.move?.to).toBe(FX.parks[1])
+  const exitEnds = T0 + 60_000 + (b?.move?.dur ?? 0) * 1000
 
   expect(prune(act, exitEnds + 1).agents.some((a) => a.id === 'b')).toBe(false)
-  expect(fxParts(act, exitEnds + 1).rovers.split(FX.rover).length - 1).toBe(3)
+  expect(roversIn(fxParts(act, exitEnds + 1).rovers)).toBe(3)
+})
+
+test('a redraw mid-glide draws the rest of it from where the rover is now, never from the start', () => {
+  const act = spawnAgent(emptyActivity(), 'a', T0)
+  const m = act.agents[0]?.move
+  const half = T0 + ((m?.dur ?? 0) * 1000) / 2
+  const css = fxParts(act, half).css
+  const first = Number(css.match(/@keyframes rv0\{0%\{transform:translate\((-?[0-9.]+)px/)?.[1])
+
+  // Halfway in time is halfway in distance on the eased path, nowhere near the left edge.
+  expect(first).toBeGreaterThan(FX.track[0] + 100)
+  expect(first).toBeLessThan(FX.parks[0] ?? 0)
+  // The animation runs for what is left, with no negative delay.
+  const rovers = fxParts(act, half).rovers
+
+  expect(rovers).toContain(`animation:rv0 ${Math.round(((m?.dur ?? 0) / 2) * 10) / 10}s`)
+  expect(rovers.includes('s -')).toBe(false)
 })
 
 test('agents the session no longer lists leave; failed ones leave with a red light', () => {
@@ -87,7 +111,6 @@ test('git commits and pushes launch different rockets', () => {
 
   expect(earth).toContain('#c0283c')
   expect(earth).toContain('#3ad6ff')
-  // Long gone after its flight.
   expect(fxParts(act, T0 + 60_000).earth).toBe('')
 })
 
@@ -113,15 +136,11 @@ test('the crew shows working and waiting', () => {
   expect(idle.crew).toBe('')
 })
 
-test('every effect moves slowly, on the 0.1 s tick, and loops take their phase from the clock', () => {
-  let act = setCrew(addStar(addRocket(spawnAgent(emptyActivity(), 'a', T0), 'push', T0), T0), 'working')
-
-  act = agentToolCall(act, 'a', T0 + 500)
+test('every effect moves slowly and in steps of 0.1 s or more', () => {
+  const act = setCrew(addStar(addRocket(spawnAgent(emptyActivity(), 'a', T0), 'push', T0), T0), 'working')
   const css = fxParts(act, T0 + 1234).css
 
   for (const m of css.matchAll(/animation:[a-z0-9]+ ([0-9.]+)s steps\((\d+)\)/g)) {
-    expect(Number(m[1])).toBeGreaterThanOrEqual(1.2)
+    expect(Number(m[1]) / Number(m[2])).toBeGreaterThanOrEqual(0.09)
   }
-  // Two drawings a little apart put the twinkle at different phases, not both at zero.
-  expect(fxParts(act, T0).css).not.toBe(fxParts(act, T0 + 2000).css)
 })

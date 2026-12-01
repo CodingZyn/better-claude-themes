@@ -2,9 +2,9 @@
 """Earthset scene builder.
 
 Draws the pixel-art scene and writes it to hooks/scenes.js as an SVG template.
-The hooks module fills in two tokens when it
+The hooks module fills in its tokens when it
 draws: __EY__ (the Earth's centre height, from the context window) and __GD__
-(the galaxy's animation delay, so its slow turn carries on across redraws).
+(the galaxy's angle now, so its slow turn carries on across redraws).
 
     python3 tools/build_scenes.py                 # rebuild hooks/scenes.js
     python3 tools/build_scenes.py --preview DIR   # also write preview SVGs at 0-100 %
@@ -273,7 +273,7 @@ GCORE_DEF = ('<radialGradient id="gcore"><stop offset="0" stop-color="#fbeccb" s
 
 HEAD = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid slice">'
 GAL_OPEN = (f'<g opacity=".8" transform="translate({GAL_X} {GAL_Y}) rotate({GAL_TILT}) scale(1 {GAL_SQUASH})">'
-            '<g class="spin" style="animation-delay:__GD__s">')
+            '<g transform="rotate(__GA__)"><g class="spin">')
 EARTH_OPEN = f'<g class="ew"><g transform="translate({EARTH_X} __EY__)">'
 
 
@@ -310,7 +310,7 @@ def pixel_scene():
             if d < 14:
                 core[(gx, gy)] = "#f3dcae" if d < 4 else "#d9a7b8" if d < 8 else "#9a7cc4"
     out.append(GAL_OPEN + '<circle r="330" fill="url(#gcore)" opacity=".28"/>'
-               + f'<g opacity=".35">{grid_paths(core)}</g>' + grid_paths(gal) + "</g></g>")
+               + f'<g opacity=".35">{grid_paths(core)}</g>' + grid_paths(gal) + "</g></g></g>")
 
     # earth
     out.append("__SKYFX__")
@@ -555,6 +555,22 @@ ROVER = [
     ".dLd..dLd..dLd..",
 ]
 
+# Background agents: a gold cargo crawler on treads, with a satellite dish; light on its left mast.
+BG_ROVER_PAL = {"k": "#24263a", "Y": "#d6a640", "y": "#94702a", "L": "#9a9fb4", "d": "#2c2f40",
+                "D": "#c8ccd8", "p": "#a9adc0"}
+BG_ROVER = [
+    "...........DDD..",
+    "...p.......dDd..",
+    "...p........p...",
+    "..kkkkkkkkkkpk..",
+    ".kYYYYyYYYYYYYk.",
+    ".kYyYYYYYyYYYYk.",
+    ".kkkkkkkkkkkkkk.",
+    ".kddddddddddddk.",
+    ".dLdLdLdLdLdLdL.",
+    "..kkkkkkkkkkkk..",
+]
+
 # Commits: a small white rocket with red fins and an orange flame.
 COMMIT_PAL = {"k": "#24263a", "W": "#eceef3", "w": "#b9bccb", "r": "#c0283c", "b": "#3c5aa8"}
 COMMIT_ROCKET = [
@@ -617,6 +633,9 @@ def fx_data():
     return {
         "rover": sprite_svg(ROVER, ROVER_PAL),
         "roverLight": [7 * P, 0],
+        "bgRover": sprite_svg(BG_ROVER, BG_ROVER_PAL),
+        "bgRoverLight": [3 * P, 0],
+        "parks": [760, 1180, 340],
         "roverSize": [16 * P, 10 * P],
         "lanes": [848, 874, 900],
         "track": [-90, 130, 1130, 1720],
@@ -663,7 +682,7 @@ def main():
             blank = svg
             for token in ("__FXCSS__", "__SKYFX__", "__EARTHFX__", "__CREW__", "__ROVERS__"):
                 blank = blank.replace(token, "")
-            (out / f"pixel-{pct}.svg").write_text(blank.replace("__EY__", num(y)).replace("__GD__", "-1800"))
+            (out / f"pixel-{pct}.svg").write_text(blank.replace("__EY__", num(y)).replace("__GA__", "0"))
         print(f"previews in {out}", file=sys.stderr)
 
 

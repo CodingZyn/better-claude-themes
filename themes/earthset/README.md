@@ -28,8 +28,7 @@ It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.se
 
 | What happens | What you see |
 | --- | --- |
-| A subagent starts | A rover rolls in from the left. At most three are on screen; more wait in the lander, whose beacon glows amber. |
-| The subagent works | Its rover creeps forward with each tool call it makes, easing toward the far side. This shows activity, not progress: nothing in Claude Code knows how much work an agent has left. |
+| A subagent starts | A rover rolls in from the left and parks, its green light pulsing. A regular subagent (Claude waits for its answer) gets a white rover with a blue solar panel; a background agent gets a gold cargo crawler on treads with a satellite dish. At most three are on screen; more wait in the lander, whose beacon glows amber. |
 | The subagent finishes, fails or goes away | Its rover drives off the right edge and is gone. Its light turns white when done, red when it failed or was stopped. A waiting rover takes its lane. |
 | A git commit works | A small white rocket with red fins leaves the Earth. |
 | A git push works | A longer silver-blue rocket with a cool blue flame and a trail leaves the Earth. |
@@ -37,7 +36,7 @@ It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.se
 | Claude is working | The astronaut's helmet light pulses gently. |
 | Claude asks you a question | The alien turns to you and waves until you answer. |
 
-Every effect glides slowly in small steps on a 0.1-second tick. A subagent's tool calls are batched into one redraw every 4 seconds, so a busy agent never keeps the backdrop redrawing. All looping motion takes its timing from the clock, so a redraw doesn't restart the twinkle or the galaxy's turn.
+Every effect glides slowly in small steps on a 0.1-second tick. The backdrop redraws only when something on screen changes: an agent starting or ending, a rocket, a star, or the crew. Each one-shot motion (a rover's drive, a rocket, a star) is drawn from wherever it is at that moment, over what is left of it, and the galaxy starts each drawing at its current angle, so a redraw never sends anything back.
 
 ## Motion
 

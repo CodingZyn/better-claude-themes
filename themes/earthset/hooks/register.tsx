@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import type { EarthsetActivity } from '../types'
-import { addRocket, addStar, agentEnded, agentToolCall, emptyActivity, gitLaunches, reconcile, setCrew, spawnAgent } from './activity.js'
+import { addRocket, addStar, agentEnded, emptyActivity, gitLaunches, reconcile, setCrew, spawnAgent } from './activity.js'
 import { sceneSvg, snapPercent } from './earth.js'
 import { makeColors } from './make-colors.js'
 import { ALT } from './scenes.js'
@@ -13,7 +13,8 @@ const SCENE_NAME = 'earthset'
 const live = atom({ plugin: 'earthset', key: 'live' } as const, 0)
 const pinned = atom({ plugin: 'earthset', key: 'pinned' } as const, -1)
 // What the scene shows of the session: rovers, rockets, shooting stars and the crew.
-const activity = atom({ plugin: 'earthset', key: 'activity' } as const, emptyActivity(), { shape: 'activity-1' })
+// The tag changes with the value's fields, so a value an earlier version stored is declined.
+const activity = atom({ plugin: 'earthset', key: 'activity' } as const, emptyActivity(), { shape: 'activity-2' })
 
 // Deep navy with a violet lean, dark only, so text stays clear over the night sky.
 // The app draws the scene across the whole window but paints its side panels solid with
@@ -72,40 +73,18 @@ async function refresh($: EngineInterface): Promise<void> {
   }
 }
 
-// Activity changes. Rare ones (an agent starting or ending, a rocket, a star, the crew) redraw
-// at once. A subagent's tool calls are batched into one redraw every few seconds, so a busy
-// agent never keeps the backdrop redrawing.
-const BATCH_MS = 4000
+// Activity changes redraw at once. They are rare: an agent starting or ending, a rocket, a star,
+// the crew starting or stopping. A subagent's tool calls change nothing on screen.
 let draft: EarthsetActivity | undefined
-let flushTimer: { cancel: () => void } | undefined
 
-async function flush($: EngineInterface): Promise<void> {
-  if (flushTimer) {
-    flushTimer.cancel()
-    flushTimer = undefined
-  }
-  const value = draft
-
-  if (value) {
-    await update($, activity, () => value)
-  }
-}
-
-async function changeActivity(
-  $: EngineInterface,
-  change: (act: EarthsetActivity, now: number) => EarthsetActivity,
-  batch = false,
-): Promise<void> {
+async function changeActivity($: EngineInterface, change: (act: EarthsetActivity, now: number) => EarthsetActivity): Promise<void> {
   const now = await $.clock.now()
+  const before = draft ?? (await read($, activity))
+  const after = change(before, now)
 
-  draft = change(draft ?? (await read($, activity)), now)
-  if (!batch) {
-    await flush($)
-  } else if (!flushTimer) {
-    flushTimer = $.clock.after(BATCH_MS, () => {
-      flushTimer = undefined
-      void flush($)
-    })
+  draft = after
+  if (after !== before) {
+    await update($, activity, () => after)
   }
 }
 
@@ -150,13 +129,15 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // A subagent starts: its rover rolls in, or waits for a free lane.
+  // A subagent starts: its rover rolls in and parks, or waits for a free lane.
+  // A background agent gets the gold crawler, a regular one the white rover.
   on('agent.spawn', async ($, e, next) => {
     const result = await next(e)
     const id = 'agentId' in result ? result.agentId : undefined
+    const background = e.background
 
     if (typeof id === 'string') {
-      await changeActivity($, (act, now) => spawnAgent(act, id, now))
+      await changeActivity($, (act, now) => spawnAgent(act, id, now, background))
     }
 
     return result
@@ -196,12 +177,6 @@ export const register: Register = on => {
 
     if (asks) {
       await changeActivity($, (act) => setCrew(act, 'working'))
-    }
-    // A subagent's tool call moves its rover a little further.
-    const agentId = e.agentId
-
-    if (agentId !== undefined) {
-      await changeActivity($, (act, now) => agentToolCall(act, agentId, now), true)
     }
     // A git commit or push that worked: a rocket leaves the Earth.
     if (e.tool === 'Bash' && result.isError !== true && !('deny' in result && result.deny)) {
