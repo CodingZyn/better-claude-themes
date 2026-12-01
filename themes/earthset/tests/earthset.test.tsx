@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { NOVA_LEAD, emptyActivity, novaStart } from '../hooks/activity.js'
-import { cloudCss, earthY, fuelColor, fuelSvg, nightCss, nightSpan, sceneSvg, snapPercent, stillCss, twinkle } from '../hooks/earth.js'
+import { cloudCss, earthAt, earthGlide, earthTarget, earthY, fuelColor, fuelSvg, nightCss, nightSpan, sceneSvg, snapPercent, stillCss, twinkle } from '../hooks/earth.js'
 import { EARTH, FX } from '../hooks/scenes.js'
 import { SPACE_PHRASES, SPACE_WORDS } from '../hooks/spinner.js'
 
@@ -70,7 +70,7 @@ async function backdrop($: any): Promise<{ svg: string; shader: { module: string
 }
 
 function earthIn(svg: string): number {
-  const match = svg.match(new RegExp(`translate\\(${EARTH.x} (-?\\d+)\\)`))
+  const match = svg.match(new RegExp(`translate\\(${EARTH.x} (-?[\\d.]+)\\)`))
 
   return Number(match?.[1])
 }
@@ -86,6 +86,52 @@ test('Earth is high at 0 %, meets the horizon at 70 %, nearly set at 100 %', () 
   expect(snapPercent(72)).toBe(70)
   expect(snapPercent(73)).toBe(75)
   expect(snapPercent(140)).toBe(100)
+})
+
+test('Earth glides gently to a new height, from wherever it is, eased in and out', () => {
+  const T = 1_000_000
+  const from = earthTarget(40)
+  const to = earthTarget(45)
+  const step = earthGlide({ from, to: from, at: 0, dur: 0 }, to, T)
+
+  // A 5 % step (30 or 35 units on the pixel grid) takes 4 to 4.4 s; a long move 20 s at most.
+  expect(to - from).toBe(35)
+  expect(step).toEqual({ from, to, at: T, dur: 4.375 })
+  expect(earthGlide({ from: earthTarget(0), to: earthTarget(0), at: 0, dur: 0 }, earthTarget(95), T).dur).toBe(20)
+  // Eased: slow to start, halfway at half time, there at the end.
+  expect(earthAt(step, T + 400) - from).toBeLessThan((to - from) * 0.05)
+  expect(earthAt(step, T + 2187.5)).toBe((from + to) / 2)
+  expect(earthAt(step, T + 4375)).toBe(to)
+  // Already headed there: the same glide. A new height mid-glide carries on from where Earth is.
+  expect(earthGlide(step, to, T + 1000)).toBe(step)
+  const turned = earthGlide(step, earthTarget(50), T + 2187.5)
+
+  expect(turned.from).toBe((from + to) / 2)
+  // With no glide yet (the session just opened), Earth is put straight there.
+  expect(earthGlide(null, to, T)).toEqual({ from: to, to, at: T, dur: 0 })
+})
+
+test('a drawing mid-glide starts Earth where it is and ends it where it goes; still, it just holds', () => {
+  const T = 1_000_000
+  const glide = earthGlide({ from: earthTarget(40), to: earthTarget(40), at: 0, dur: 0 }, earthTarget(45), T)
+  const mid = earthAt(glide, T + 1000)
+  const act = emptyActivity()
+  const moving = sceneSvg(45, T + 1000, act, 'moving', -1, glide)
+
+  expect(earthIn(moving)).toBe(Math.round(mid * 100) / 100)
+  expect(moving).toContain(`0%{transform:translate(${EARTH.x}px,${Math.round(mid * 100) / 100}px)}`)
+  expect(moving).toContain(`100%{transform:translate(${EARTH.x}px,${earthTarget(45)}px)}`)
+  expect(moving).toContain(`.em{animation:em ${Math.round((glide.dur - 1) * 10) / 10}s steps(`)
+  // Under the supernova's shader the scene is still: Earth holds where it is.
+  const still = sceneSvg(45, T + 1000, act, 'still', -1, glide)
+
+  expect(earthIn(still)).toBe(Math.round(mid * 100) / 100)
+  expect(still.includes('@keyframes em')).toBe(false)
+  // Over: at rest where it went.
+  const done = sceneSvg(45, T + 5000, act, 'moving', -1, glide)
+
+  expect(earthIn(done)).toBe(earthTarget(45))
+  expect(done.includes('@keyframes em')).toBe(false)
 })
 
 test('the scene fills its tokens and stays inside what the engine draws', () => {
@@ -129,11 +175,18 @@ test('the theme is set at start and the Earth follows the context window after a
   percent.value = 72
   await $.turn.complete({ answer: 'done', durationMs: 10, isAborted: false, turnId: 't1', reason: 'end_turn' } as any)
 
-  ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
-  const after: any = await ui.find({ type: 'Svg' })
+  // Earth glides down to where 72 % puts it: drawn from where it was, its keyframes ending there.
+  const target = Math.round(EARTH.touch / EARTH.pixel) * EARTH.pixel
+  const gliding = await drawn($)
 
-  expect(earthIn(String(after?.props?.source))).toBe(Math.round(EARTH.touch / EARTH.pixel) * EARTH.pixel)
-  await ui.unmount()
+  expect(earthIn(gliding)).toBe(earthTarget(0))
+  expect(gliding).toMatch(new RegExp(`100%\\{transform:translate\\(${EARTH.x}px,${target}px\\)\\}`))
+  // Once it is there, it rests there.
+  clockNow += 30_000
+  const after = await drawn($)
+
+  expect(earthIn(after)).toBe(target)
+  expect(after.includes('@keyframes em')).toBe(false)
 })
 
 test('a subagent finishing does not move the Earth', async ($, on) => {
@@ -163,6 +216,7 @@ test('commands pin a preview and turn the theme off', async ($, on) => {
   expect(String(old.text)).toContain('Earthset commands')
 
   await $.command.run({ command: 'earthset', args: '85' } as any)
+  clockNow += 30_000
   const ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
   const svg: any = await ui.find({ type: 'Svg' })
 

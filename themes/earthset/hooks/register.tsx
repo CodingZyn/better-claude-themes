@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import type { EarthsetActivity } from '../types'
-import { DEMO, NOVA_LEAD, addRocket, addStar, agentEnded, compacted, emptyActivity, gitLaunches, novaClock, novaDone, novaMode, novaNext, novaStart, prune, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
-import { sceneSvg, snapPercent } from './earth.js'
+import { DEMO, NOVA_LEAD, addRocket, addStar, agentEnded, compacted, emptyActivity, gitLaunches, novaClock, novaDone, novaMode, novaNext, novaStart, prune, reconcile, sceneTime, setCrew, spawnAgent, taskNotice } from './activity.js'
+import { earthGlide, earthGlideEnd, earthTarget, sceneSvg, snapPercent } from './earth.js'
 import { makeColors } from './make-colors.js'
 import { spaceWord } from './spinner.js'
 import { ALT } from './scenes.js'
@@ -22,6 +22,8 @@ const watch = atom({ plugin: 'earthset', key: 'watch' } as const, { tokens: -1, 
 // The 5-hour usage limit for the lander's fuel gauge, and a percentage pinned to preview it.
 const fuel = atom({ plugin: 'earthset', key: 'fuel' } as const, -1)
 const fuelPinned = atom({ plugin: 'earthset', key: 'fuelPinned' } as const, -1)
+// Earth's glide to its height, on the scene's clock (hooks/earth.js).
+const earth = atom({ plugin: 'earthset', key: 'earth' } as const, null as { from: number; to: number; at: number; dur: number } | null)
 
 // Deep navy with a violet lean, dark only, so text stays clear over the night sky.
 // The app draws the scene across the whole window but paints its side panels solid with
@@ -80,9 +82,52 @@ async function applyLook($: EngineInterface): Promise<void> {
   $.ui.status(set.isDrawn ? undefined : `earthset: ${set.reason}`)
 }
 
+// Earth goes where the shown percentage (pinned, or the context window) puts it: gliding there from
+// wherever it is, or, as a session opens (`glide` false), put straight there. A redraw once the
+// glide is over leaves it at rest there, for reduced motion and the app's still frame.
+let earthSweep: { cancel: () => void } | undefined
+
+async function placeEarth($: EngineInterface, glide: boolean): Promise<void> {
+  const pin = await read($, pinned)
+  const percent = pin >= 0 ? pin : await read($, live)
+  const sceneMs = sceneTime(draft ?? (await read($, activity)), await $.clock.now())
+  const prev = await read($, earth)
+  const next = earthGlide(glide ? prev : null, earthTarget(percent), sceneMs)
+
+  if (prev === null || next.to !== prev.to || next.dur !== prev.dur || !glide) {
+    await update($, earth, () => next)
+    await sweepEarthLater($)
+  }
+}
+
+async function sweepEarthLater($: EngineInterface): Promise<void> {
+  const glide = await read($, earth)
+
+  earthSweep?.cancel()
+  earthSweep = undefined
+  if (glide === null || glide.dur === 0) {
+    return
+  }
+  const left = earthGlideEnd(glide) - sceneTime(draft ?? (await read($, activity)), await $.clock.now())
+
+  earthSweep = $.clock.after(Math.max(0, left) + 100, () => {
+    earthSweep = undefined
+    void (async () => {
+      const g = await read($, earth)
+
+      if (g === null || earthGlideEnd(g) <= sceneTime(draft ?? (await read($, activity)), await $.clock.now())) {
+        $.ui.invalidate('ui.render')
+      } else {
+        await sweepEarthLater($)
+      }
+    })()
+  })
+}
+
 // Reads the context window as the status line has it; writes only when Earth would move. Reads the
-// 5-hour usage limit too, for the lander's fuel gauge, in 5 % steps for the same reason.
-async function refresh($: EngineInterface): Promise<void> {
+// 5-hour usage limit too, for the lander's fuel gauge, in 5 % steps for the same reason. Then Earth
+// glides to its new place, or with `glide` false (as a session opens) is put straight there.
+async function refresh($: EngineInterface, glide = true): Promise<void> {
   const { context, rateLimits } = await $.session.usage()
   const fiveHour = rateLimits.find((limit) => limit.kind === 'five_hour')
 
@@ -93,15 +138,15 @@ async function refresh($: EngineInterface): Promise<void> {
       await update($, fuel, () => used)
     }
   }
-  if (context.percent === undefined) {
-    return
-  }
-  await watchForCompaction($, context.tokens, context.window)
-  const next = snapPercent(context.percent)
+  if (context.percent !== undefined) {
+    await watchForCompaction($, context.tokens, context.window)
+    const next = snapPercent(context.percent)
 
-  if ((await read($, live)) !== next) {
-    await update($, live, () => next)
+    if ((await read($, live)) !== next) {
+      await update($, live, () => next)
+    }
   }
+  await placeEarth($, glide)
 }
 
 // Where an organization runs Claude Code's security default (Team and Enterprise plans, managed
@@ -203,7 +248,7 @@ export const register: Register = on => {
     })
     // An earlier version kept a style choice here; there is one style now.
     await $.store.delete('style')
-    await refresh($)
+    await refresh($, false)
     // A reload starts the module over: rovers whose agents are gone leave, and nobody is busy yet.
     draft = undefined
     const live = await liveAgents($)
@@ -330,7 +375,7 @@ export const register: Register = on => {
   // stands, and start the session's effects over.
   on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
     draft = undefined
-    await refresh($)
+    await refresh($, false)
     const live = await liveAgents($)
 
     await changeActivity($, (act, now) => reconcile(setCrew(act, 'idle'), live, now))
@@ -446,6 +491,7 @@ export const register: Register = on => {
       const value = Math.min(100, Number(arg))
 
       await update($, pinned, () => value)
+      await placeEarth($, true)
 
       return { text: `Earthset: Earth pinned at ${value}%. Run /earthset live to follow the context window again.` }
     }
@@ -480,12 +526,13 @@ export const register: Register = on => {
     const percent = pin >= 0 ? pin : await read($, live)
     const fuelPin = await read($, fuelPinned)
     const used = fuelPin >= 0 ? fuelPin : await read($, fuel)
+    const glide = await read($, earth)
     const act = await read($, activity)
     const now = await $.clock.now()
     const mode = novaMode(act, now)
     const nova = mode === 'still' ? novaClock(act, now) : null
-    const key = JSON.stringify([percent, { ...act, nova: null }, mode, used])
-    const source = mode === 'still' && lastScene?.key === key ? lastScene.source : sceneSvg(percent, now, act, mode, used)
+    const key = JSON.stringify([percent, { ...act, nova: null }, mode, used, glide])
+    const source = mode === 'still' && lastScene?.key === key ? lastScene.source : sceneSvg(percent, now, act, mode, used, glide)
 
     lastScene = { key, source }
     const scene = <Svg source={source} alt={ALT} />

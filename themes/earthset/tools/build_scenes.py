@@ -310,7 +310,7 @@ HEAD = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" preserveA
 GAL_OPEN = (f'<g opacity=".8" transform="translate({GAL_X} {GAL_Y}) rotate({GAL_TILT}) scale(1 {GAL_SQUASH})">'
             '<g transform="rotate(__GA__)"><g class="spin">')
 GAL_CLOSE = "</g></g></g>"
-EARTH_OPEN = f'<g class="ew"><g transform="translate({EARTH_X} __EY__)">'
+EARTH_OPEN = f'<g class="ew"><g class="em" transform="translate({EARTH_X} __EY__)">'
 
 
 # ---------------------------------------------------------------- pixel style

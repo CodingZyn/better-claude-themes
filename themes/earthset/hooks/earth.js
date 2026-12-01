@@ -22,6 +22,64 @@ export function earthY(percent) {
   return EARTH.touch + (EARTH.set - EARTH.touch) * ((p - 70) / 30)
 }
 
+// ---------------------------------------------------------------- Earth's glide
+
+const clamp01 = (k) => Math.min(1, Math.max(0, k))
+const smooth = (k) => k * k * (3 - 2 * k)
+
+/** Where Earth sits for a percentage: whole art pixels, so it rests on the scene's pixel grid. */
+export function earthTarget(percent) {
+  return Math.round(earthY(percent) / EARTH.pixel) * EARTH.pixel
+}
+
+/** Where a glide has Earth at `sceneMs`: eased in and out from `from` to `to`. */
+export function earthAt(glide, sceneMs) {
+  const k = glide.dur > 0 ? clamp01((sceneMs - glide.at) / (glide.dur * 1000)) : 1
+
+  return glide.from + (glide.to - glide.from) * smooth(k)
+}
+
+/**
+ * Earth's move to `to` (a height from earthTarget), started at `sceneMs` on the scene's clock:
+ * from wherever it is now, so a new height mid-glide carries on from there. A 5 % step (about
+ * 31 units) takes 4 s, longer moves up to 20 s. The same `prev` when it is already headed there;
+ * with no `prev` (the session just opened), Earth is put straight there.
+ */
+export function earthGlide(prev, to, sceneMs) {
+  if (prev && prev.to === to) {
+    return prev
+  }
+  const from = prev ? Math.round(earthAt(prev, sceneMs) * 100) / 100 : to
+  const dur = from === to ? 0 : Math.min(20, Math.max(4, Math.abs(to - from) / 8))
+
+  return { from, to, at: sceneMs, dur }
+}
+
+/** When a glide is over, on the scene's clock. */
+export function earthGlideEnd(glide) {
+  return glide.at + glide.dur * 1000
+}
+
+// The rest of a glide as CSS: from where Earth is at `sceneMs` to where it ends, over the seconds
+// left, on the 0.1 s tick. Nothing when it is over.
+function earthCss(glide, sceneMs) {
+  const k0 = glide.dur > 0 ? clamp01((sceneMs - glide.at) / (glide.dur * 1000)) : 1
+  const left = Math.round(glide.dur * (1 - k0) * 10) / 10
+
+  if (left < 0.1) {
+    return ''
+  }
+  const samples = 12
+  const frames = Array.from({ length: samples + 1 }, (_, j) => {
+    const k = k0 + ((1 - k0) * j) / samples
+    const y = glide.from + (glide.to - glide.from) * smooth(k)
+
+    return `${r((j / samples) * 100, 2)}%{transform:translate(${EARTH.x}px,${r(y, 2)}px)}`
+  }).join('')
+
+  return `@keyframes em{${frames}}.em{animation:em ${left}s steps(${Math.max(1, Math.round(left / samples / 0.1))}) 1 forwards}`
+}
+
 // ---------------------------------------------------------------- day and night
 
 const r = (n, d = 4) => Math.round(n * 10 ** d) / 10 ** d
@@ -280,21 +338,23 @@ const HOLD_CSS = '.hold-still{animation:hold-still 9s infinite}@keyframes hold-s
  * scene with all its motion taken out. Every moving part's plain markup holds where it is at the
  * drawing's moment, so all three look the same then.
  */
-export function sceneSvg(percent, nowMs, activity, mode = 'moving', fuel = -1) {
+export function sceneSvg(percent, nowMs, activity, mode = 'moving', fuel = -1, glide = null) {
   const sceneMs = activity ? sceneTime(activity, nowMs) : nowMs
-  // Whole art pixels, so the Earth stays on the scene's pixel grid.
-  const y = Math.round(earthY(percent) / EARTH.pixel) * EARTH.pixel
+  // Earth on its glide, or with none where the percentage puts it. A new percentage reaches Earth
+  // only through its glide, so a drawing made before the glide catches up never jumps it there.
+  const earth = glide ?? null
+  const y = earth ? earthAt(earth, sceneMs) : earthTarget(percent)
   const angle = Math.round((((sceneMs / 1000) % GALAXY_TURN) / GALAXY_TURN) * 36000) / 100
   const rest = restState(sceneMs)
   const stars = twinkle(sceneMs)
 
   const fx = activity ? fxParts(activity, nowMs) : { css: '', sky: '', earth: '', crew: '', rovers: '' }
   const fill = {
-    EY: String(Math.round(y)),
+    EY: String(Math.round(y * 100) / 100),
     GA: String(angle),
     CSS:
       mode === 'moving'
-        ? FX.motionCss + twinkleCss(sceneMs) + nightCss(sceneMs) + cloudCss(sceneMs) + fx.css
+        ? FX.motionCss + twinkleCss(sceneMs) + nightCss(sceneMs) + cloudCss(sceneMs) + (earth ? earthCss(earth, sceneMs) : '') + fx.css
         : stillCss(fx.css) + (mode === 'hold' ? HOLD_CSS : ''),
     SKYFX: fx.sky,
     EARTHFX: fx.earth,

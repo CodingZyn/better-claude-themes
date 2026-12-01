@@ -49,6 +49,8 @@ declare module 'claude-code' {
       fuel: number
       /** A percentage pinned with `/earthset fuel <0-100>`, or -1 to follow the limit. */
       fuelPinned: number
+      /** Earth's move to its height, on the scene's clock; null until the session places it. */
+      earth: { from: number; to: number; at: number; dur: number } | null
     }
   }
 }

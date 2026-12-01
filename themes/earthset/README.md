@@ -23,6 +23,7 @@ It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.se
 
 - It moves only when a request finishes, never on a timer. A subagent finishing doesn't move it.
 - It moves in 5 % steps, so the backdrop redraws only when the change would actually show.
+- It glides to its new height rather than jumping: eased in and out, about 4 seconds for a 5 % step and up to 20 seconds for a long move, such as rising after a compaction. A new height mid-glide carries on from where Earth is, and the glide pauses while a supernova plays. As a session opens, Earth is simply put in its place.
 - The figure is the one the status line uses (`$.session.usage().context.percent`).
 - After `/compact` or `/clear` the figure is unknown until the next reply. Earth then rises to match it.
 
