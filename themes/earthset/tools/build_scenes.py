@@ -37,7 +37,9 @@ GAL_TILT, GAL_SQUASH = -18, 0.58
 # .cw rules below move them further right on narrower windows, where the sides crop.
 ASTRO_X, ASTRO_BASE = 390, 838
 FLAG_X, FLAG_BASE = 610, 822
-LANDER_X, LANDER_BASE = 1430, 912
+# The lander stands on the flat ground behind the rover lanes (the nearest starts at 848),
+# so rovers drive past in front of it rather than through it.
+LANDER_X, LANDER_BASE = 1430, 845
 ALIEN_X = ASTRO_X - 80
 
 # A dark veil over the whole scene keeps white text easy to read.
