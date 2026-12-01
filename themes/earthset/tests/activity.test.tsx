@@ -4,6 +4,7 @@ import {
   addRocket,
   addStar,
   agentEnded,
+  compacted,
   emptyActivity,
   fxParts,
   gitLaunches,
@@ -176,6 +177,21 @@ test("a task's finish notice names the task and how it ended", () => {
   expect(taskNotice(done)).toEqual({ id: 'b7x2', failed: false })
   expect(taskNotice(failed)).toEqual({ id: 'a1', failed: true })
   expect(taskNotice('hello')).toBe(null)
+})
+
+test('a sharp fall in the context window reads as a compaction; a new model or a small change does not', () => {
+  // 160k tokens down to 30k in a 200k window: compacted.
+  expect(compacted(160_000, 30_000, 200_000)).toBe(true)
+  // An early /compact, 50k down to 8k.
+  expect(compacted(50_000, 8000, 200_000)).toBe(true)
+  // The same tokens in a bigger window (a new model): the percentage falls, the tokens don't.
+  expect(compacted(100_000, 100_000, 1_000_000)).toBe(false)
+  // A small fall, or one that leaves most of the conversation.
+  expect(compacted(60_000, 45_000, 200_000)).toBe(false)
+  expect(compacted(190_000, 150_000, 200_000)).toBe(false)
+  // In a 1M window a fall must be bigger to count.
+  expect(compacted(160_000, 30_000, 1_000_000)).toBe(true)
+  expect(compacted(90_000, 20_000, 1_000_000)).toBe(false)
 })
 
 // A supernova asked for at T0: its shader's timeline starts a second later, at S.

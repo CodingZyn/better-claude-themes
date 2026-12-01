@@ -128,6 +128,13 @@ export function novaNext(act, now) {
   return next === undefined ? 0 : next - now
 }
 
+// Whether the context window falling from `before` to `after` tokens is a compaction: a fall of at
+// least a tenth of the window that leaves at most 60 % of what there was. A new model with a
+// bigger window changes the percentage but not the tokens, so it sets off nothing.
+export function compacted(before, after, window) {
+  return before - after >= 0.1 * (window > 0 ? window : 200_000) && after <= 0.6 * before
+}
+
 // Compaction finishes: the hole bursts, once the collapse is complete.
 export function novaDone(act, now) {
   return act.nova && act.nova.done == null ? { ...act, nova: { ...act.nova, done: now } } : act

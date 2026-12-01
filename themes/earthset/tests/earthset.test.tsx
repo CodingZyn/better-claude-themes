@@ -12,7 +12,7 @@ const BACKDROP = {
 } as const
 
 // Stands in for the engine beneath the mod: each `$` call it makes is answered here.
-function engine(on: any, percent: { value: number | undefined }, themes: unknown[]) {
+function engine(on: any, percent: { value: number | undefined; tokens?: number }, themes: unknown[]) {
   clockNow = 1_000_000
   on('command.register', () => ({ value: { command: 'earthset' } }))
   on('store.get', () => ({ value: undefined }))
@@ -31,7 +31,7 @@ function engine(on: any, percent: { value: number | undefined }, themes: unknown
   })
   on('clock.now', () => ({ value: clockNow }))
   on('session.usage', () => ({
-    value: { startedAt: 0, context: { tokens: 1, window: 200000, percent: percent.value }, rateLimits: {}, cost: {} },
+    value: { startedAt: 0, context: { tokens: percent.tokens ?? 1, window: 200000, percent: percent.value }, rateLimits: {}, cost: {} },
   }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('classic.SessionStart', () => ({}))
@@ -391,6 +391,81 @@ test('compacting the main conversation sets off the supernova on the GPU; a suba
   expect(/animation|@keyframes/.test(during.svg)).toBe(false)
   expect(during.svg).toBe(held.svg.replace(/<style>.*?<\/style>/s, '<style></style>'))
   expect(held.svg.replace(/<style>.*?<\/style>/s, '')).toBe(before.svg.replace(/<style>.*?<\/style>/s, '').replace(/ style="[^"]*animation[^"]*"/g, ''))
+})
+
+// A reply finishing on the main conversation.
+const REPLY = { answer: 'done', durationMs: 10, isAborted: false, turnId: 't1', reason: 'end_turn' } as any
+const MESSAGES = [{ role: 'user', text: 'hello', toolUses: [] }]
+
+test('a compaction the theme never hears still sets off the supernova, once the context window falls', async ($, on) => {
+  // As under an organization's security default: session.compact never reaches the theme.
+  agents = []
+  const usage: { value: number | undefined; tokens?: number } = { value: 80, tokens: 160_000 }
+
+  engine(on, usage, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.complete(REPLY)
+  expect((await backdrop($)).shader).toBe(null)
+  // A reply that only grows the window sets off nothing.
+  usage.value = 85
+  usage.tokens = 170_000
+  await $.turn.complete(REPLY)
+  clockNow += NOVA_LEAD
+  expect((await backdrop($)).shader).toBe(null)
+  // The next reply shows the window fallen: the scene is held, then the supernova bursts at once.
+  usage.value = 15
+  usage.tokens = 30_000
+  await $.turn.complete(REPLY)
+  expect(/hold-still/.test((await backdrop($)).svg)).toBe(true)
+  clockNow += NOVA_LEAD
+  expect((await backdrop($)).shader?.values).toEqual({ phase: 2, ago: 0, since: 0 })
+})
+
+test('a compaction the theme hears plays the supernova once, never again when the window falls', async ($, on) => {
+  agents = []
+  const usage: { value: number | undefined; tokens?: number } = { value: 80, tokens: 160_000 }
+
+  engine(on, usage, [])
+  on('session.compact', (_: unknown, e: any) => ({ messages: e.messages }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.complete(REPLY)
+  await $.session.compact({ trigger: 'auto', messages: MESSAGES } as any)
+  clockNow += NOVA_LEAD
+  expect((await backdrop($)).shader?.values).toEqual({ phase: 2, ago: 0, since: 0 })
+  // A minute on, that supernova is over, and the reply after the compaction shows the window fallen.
+  clockNow += 60_000
+  usage.value = 15
+  usage.tokens = 30_000
+  await $.turn.complete(REPLY)
+  expect(/hold-still/.test((await backdrop($)).svg)).toBe(false)
+  clockNow += NOVA_LEAD
+  expect((await backdrop($)).shader).toBe(null)
+  // A later compaction the theme doesn't hear is still caught.
+  usage.value = 80
+  usage.tokens = 160_000
+  await $.turn.complete(REPLY)
+  usage.value = 15
+  usage.tokens = 30_000
+  await $.turn.complete(REPLY)
+  clockNow += NOVA_LEAD
+  expect((await backdrop($)).shader?.values).toEqual({ phase: 2, ago: 0, since: 0 })
+})
+
+test('a precompute compacts nothing yet, so it sets off nothing and leaves the backup watching', async ($, on) => {
+  agents = []
+  const usage: { value: number | undefined; tokens?: number } = { value: 80, tokens: 160_000 }
+
+  engine(on, usage, [])
+  on('session.compact', (_: unknown, e: any) => ({ messages: e.messages }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.session.compact({ trigger: 'precompute', messages: MESSAGES } as any)
+  clockNow += NOVA_LEAD
+  expect((await backdrop($)).shader).toBe(null)
+  usage.value = 15
+  usage.tokens = 30_000
+  await $.turn.complete(REPLY)
+  clockNow += NOVA_LEAD
+  expect((await backdrop($)).shader?.values).toEqual({ phase: 2, ago: 0, since: 0 })
 })
 
 test('/earthset nova plays a pretend compaction', async ($, on) => {

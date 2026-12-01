@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import type { EarthsetActivity } from '../types'
-import { DEMO, NOVA_LEAD, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, novaClock, novaDone, novaMode, novaNext, novaStart, prune, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
+import { DEMO, NOVA_LEAD, addRocket, addStar, agentEnded, compacted, emptyActivity, gitLaunches, novaClock, novaDone, novaMode, novaNext, novaStart, prune, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
 import { sceneSvg, snapPercent } from './earth.js'
 import { makeColors } from './make-colors.js'
 import { ALT } from './scenes.js'
@@ -15,6 +15,9 @@ const pinned = atom({ plugin: 'earthset', key: 'pinned' } as const, -1)
 // What the scene shows of the session: rovers, rockets, shooting stars and the crew.
 // The tag changes with the value's fields, so a value an earlier version stored is declined.
 const activity = atom({ plugin: 'earthset', key: 'activity' } as const, emptyActivity(), { shape: 'activity-4' })
+// The context window's tokens at the last reading (-1 before the first, as after /clear), and
+// whether the compaction hook has already played the supernova for the next fall.
+const watch = atom({ plugin: 'earthset', key: 'watch' } as const, { tokens: -1, covered: false })
 
 // Deep navy with a violet lean, dark only, so text stays clear over the night sky.
 // The app draws the scene across the whole window but paints its side panels solid with
@@ -66,10 +69,35 @@ async function refresh($: EngineInterface): Promise<void> {
   if (context.percent === undefined) {
     return
   }
+  await watchForCompaction($, context.tokens, context.window)
   const next = snapPercent(context.percent)
 
   if ((await read($, live)) !== next) {
     await update($, live, () => next)
+  }
+}
+
+// Where an organization runs Claude Code's security default (Team and Enterprise plans, managed
+// settings), it passes session.compact on past the plugins a person installs, so Earthset may never
+// hear a compaction. It does see the context window fall. A sharp fall between two readings is a
+// compaction, and when the compaction hook hasn't already played the supernova for it, this does:
+// collapse and burst together, as compaction is over by the time the next reply shows the fall.
+// /clear, /resume and /branch reset the last reading, so their fall sets off nothing.
+async function watchForCompaction($: EngineInterface, tokens: number | undefined, window: number): Promise<void> {
+  if (tokens === undefined) {
+    return
+  }
+  const seen = await read($, watch)
+  const fell = seen.tokens >= 0 && compacted(seen.tokens, tokens, window)
+
+  if (fell && !seen.covered) {
+    await changeActivity($, (act, now) => novaDone(novaStart(act, now), now))
+    await sweepNovaLater($)
+  }
+  const covered = fell ? false : seen.covered
+
+  if (seen.tokens !== tokens || seen.covered !== covered) {
+    await update($, watch, () => ({ tokens, covered }))
   }
 }
 
@@ -156,11 +184,14 @@ export const register: Register = on => {
 
   // The main conversation compacts its context window: the galaxy collapses into a dark hole that
   // waits while compaction runs, then goes supernova when it finishes. A subagent's own
-  // compaction sets off nothing.
+  // compaction sets off nothing, and nor does a precompute, which compacts nothing yet (its result
+  // waits for the next compaction, which comes through here again). The note on `watch` keeps
+  // the backup above from playing it a second time when the context window falls.
   on('session.compact', async ($, e, next) => {
-    if (e.agentId !== undefined) {
+    if (e.agentId !== undefined || e.trigger === 'precompute') {
       return next(e)
     }
+    await update($, watch, (w) => ({ ...w, covered: true }))
     await changeActivity($, (act, now) => novaStart(act, now))
     await sweepNovaLater($)
     try {

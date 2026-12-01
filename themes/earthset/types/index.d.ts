@@ -30,6 +30,13 @@ export type EarthsetActivity = {
   paused?: number
 }
 
+/**
+ * The context window at the last reading, to see a compaction the compaction hook didn't hear:
+ * its tokens (-1 before the first reading), and whether the hook already played the supernova
+ * for the next fall.
+ */
+export type EarthsetWatch = { tokens: number; covered: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
     earthset: {
@@ -37,6 +44,7 @@ declare module 'claude-code' {
       live: number
       pinned: EarthsetPin
       activity: Shaped<EarthsetActivity>
+      watch: EarthsetWatch
     }
   }
 }

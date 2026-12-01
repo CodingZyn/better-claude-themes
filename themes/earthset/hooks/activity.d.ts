@@ -18,6 +18,8 @@ export declare function addRocket(act: EarthsetActivity, kind: 'commit' | 'push'
 export declare function addStar(act: EarthsetActivity, now: number): EarthsetActivity
 /** What the supernova shader needs for a drawing at `now`, or null when there is none to draw. */
 export declare function novaClock(act: EarthsetActivity, now: number): { phase: 1 | 2; ago: number; since: number } | null
+/** Whether the context window falling from `before` to `after` tokens is a compaction. */
+export declare function compacted(before: number, after: number, window: number): boolean
 /** How long, in ms, the scene is drawn still before the supernova's shader comes. */
 export declare const NOVA_LEAD: number
 /** How a drawing at `now` shows the scene around a supernova. */
