@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { NOVA_LEAD, emptyActivity, novaStart } from '../hooks/activity.js'
-import { cloudCss, earthY, nightCss, nightSpan, sceneSvg, snapPercent, stillCss, twinkle } from '../hooks/earth.js'
+import { cloudCss, earthY, fuelColor, fuelSvg, nightCss, nightSpan, sceneSvg, snapPercent, stillCss, twinkle } from '../hooks/earth.js'
 import { EARTH, FX } from '../hooks/scenes.js'
 
 const BACKDROP = {
@@ -12,7 +12,7 @@ const BACKDROP = {
 } as const
 
 // Stands in for the engine beneath the mod: each `$` call it makes is answered here.
-function engine(on: any, percent: { value: number | undefined; tokens?: number }, themes: unknown[]) {
+function engine(on: any, percent: { value: number | undefined; tokens?: number; limits?: { kind: string; percentUsed: number }[] }, themes: unknown[]) {
   clockNow = 1_000_000
   on('command.register', () => ({ value: { command: 'earthset' } }))
   on('store.get', () => ({ value: undefined }))
@@ -31,7 +31,7 @@ function engine(on: any, percent: { value: number | undefined; tokens?: number }
   })
   on('clock.now', () => ({ value: clockNow }))
   on('session.usage', () => ({
-    value: { startedAt: 0, context: { tokens: percent.tokens ?? 1, window: 200000, percent: percent.value }, rateLimits: {}, cost: {} },
+    value: { startedAt: 0, context: { tokens: percent.tokens ?? 1, window: 200000, percent: percent.value }, rateLimits: percent.limits ?? [], cost: {} },
   }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('classic.SessionStart', () => ({}))
@@ -466,6 +466,61 @@ test('a precompute compacts nothing yet, so it sets off nothing and leaves the b
   await $.turn.complete(REPLY)
   clockNow += NOVA_LEAD
   expect((await backdrop($)).shader?.values).toEqual({ phase: 2, ago: 0, since: 0 })
+})
+
+// The gauge's fill: how many of its 12 cells, and its color.
+function gaugeIn(svg: string): { cells: number; color: string } | null {
+  const [x, y] = FX.fuelGauge
+  const m = svg.match(new RegExp(`<rect x="${x}" y="${y}" width="(\\d+)" height="${EARTH.pixel}" fill="(#[0-9a-f]{6})"/>(?!.*<rect x="${x}" y="${y}")`))
+
+  return m ? { cells: Number(m[1]) / EARTH.pixel, color: String(m[2]) } : null
+}
+
+test('the fuel gauge is full and green with nothing used, and shrinks to a red sliver near the limit', () => {
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  const cells = (used: number) => gaugeIn(`<g>${fuelSvg(used)}</g>`)?.cells
+
+  expect(cells(0)).toBe(12)
+  expect(cells(50)).toBe(6)
+  expect(cells(75)).toBe(3)
+  expect(cells(95)).toBe(1)
+  expect(cells(100)).toBe(1)
+  // Green at 0 %, yellow halfway, red at 99 % and past.
+  const [r0, g0] = rgb(fuelColor(0))
+  const [r50, g50, b50] = rgb(fuelColor(50))
+  const [r99, g99] = rgb(fuelColor(99))
+
+  expect(g0 > 150 && (r0 ?? 0) < 80).toBe(true)
+  expect((r50 ?? 0) > 150 && (g50 ?? 0) > 150 && (b50 ?? 0) < 80).toBe(true)
+  expect((r99 ?? 0) > 150 && (g99 ?? 0) < 80).toBe(true)
+  expect(fuelColor(100)).toBe(fuelColor(99))
+  // Warmer at every step on the way.
+  const hues = [0, 20, 40, 60, 80, 99].map((u) => rgb(fuelColor(u))).map(([r, g]) => (g ?? 0) - (r ?? 0))
+
+  expect(hues.every((h, i) => i === 0 || h < (hues[i - 1] ?? 0))).toBe(true)
+  // No reading yet: no gauge, and the lander's gold band shows as it is.
+  expect(fuelSvg(-1)).toBe('')
+  expect(gaugeIn(sceneSvg(20, 0))).toBe(null)
+})
+
+test('the fuel gauge follows the 5-hour limit after each reply, and /earthset fuel pins it to preview', async ($, on) => {
+  agents = []
+  const usage: { value: number | undefined; limits?: { kind: string; percentUsed: number }[] } = { value: 20, limits: [] }
+
+  engine(on, usage, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(gaugeIn((await backdrop($)).svg)).toBe(null)
+  // 42.3 % used reads as 40 %: 8 of the 12 cells left. The 7-day window doesn't count.
+  usage.limits = [{ kind: 'seven_day', percentUsed: 90 }, { kind: 'five_hour', percentUsed: 42.3 }]
+  await $.turn.complete(REPLY)
+  expect(gaugeIn((await backdrop($)).svg)).toEqual({ cells: 8, color: fuelColor(40) })
+  // Pinned to preview, then following the limit again.
+  await $.command.run({ command: 'earthset', args: 'fuel 90' } as any)
+  expect(gaugeIn((await backdrop($)).svg)).toEqual({ cells: 2, color: fuelColor(90) })
+  const reply: any = await $.command.run({ command: 'earthset', args: 'fuel live' } as any)
+
+  expect(String(reply.text)).toContain('40% of the 5-hour limit used')
+  expect(gaugeIn((await backdrop($)).svg)).toEqual({ cells: 8, color: fuelColor(40) })
 })
 
 test('/earthset nova plays a pretend compaction', async ($, on) => {

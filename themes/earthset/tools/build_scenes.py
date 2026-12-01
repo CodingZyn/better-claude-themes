@@ -375,6 +375,9 @@ def pixel_scene():
     lander = {}
     sprite(LANDER, LANDER_PAL, LANDER_X, LANDER_BASE, lander)
     out.append(grid_paths(lander))
+    # The 5-hour usage limit as a fuel gauge along the middle of the lander's gold band (FUEL_GAUGE);
+    # the hooks module draws it once there is a reading.
+    out.append("__FUEL__")
     out.append("__CREW__</g>__ROVERS__" + VEIL + "</svg>")
     return "".join(out)
 
@@ -634,6 +637,10 @@ FLAG = [
     "kk..............",
 ]
 
+# Where the lander's fuel gauge sits: the middle row of its gold band, one gold pixel in from
+# each end, so the foil frames it. Its left cell's column and row in the sprite, and its length.
+FUEL_GAUGE = (6, 9, 12)
+
 LANDER_PAL = {"k": "#24263a", "p": "#a9adc0", "W": "#dfe2ec", "w": "#a8adbf", "g": "#6c7088",
               "Y": "#d6a640", "y": "#94702a", "b": "#2b3b66"}
 LANDER = [
@@ -791,6 +798,7 @@ def fx_data():
         "astroPack": astro_pack_light(),
         "earthNight": EARTH_NIGHT,
         "galaxy": [GAL_X, GAL_Y],
+        "fuelGauge": [(LANDER_X // P + FUEL_GAUGE[0]) * P, (LANDER_BASE // P - len(LANDER) + FUEL_GAUGE[1]) * P, FUEL_GAUGE[2]],
         "twinkle": TWINKLE,
         "motionCss": MOTION_CSS,
     }
@@ -834,7 +842,7 @@ def main():
             y = snap(earth_y(pct))
             blank = re.sub(r"__T\d__", "1", re.sub(r"__L\d+__", "0", svg.replace("__CSS__", MOTION_CSS)))
             blank = blank.replace("__NT__", "scale(0 1)").replace("__DK__", "scale(0 1)").replace("__CL__", "0")
-            for token in ("__SKYFX__", "__EARTHFX__", "__CREW__", "__ROVERS__"):
+            for token in ("__SKYFX__", "__EARTHFX__", "__CREW__", "__ROVERS__", "__FUEL__"):
                 blank = blank.replace(token, "")
             (out / f"pixel-{pct}.svg").write_text(blank.replace("__EY__", num(y)).replace("__GA__", "0"))
         print(f"previews in {out}", file=sys.stderr)

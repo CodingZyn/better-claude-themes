@@ -156,6 +156,39 @@ export function cloudCss(nowMs) {
     `.cl{animation:cl ${cycle}s steps(${Math.round(cycle / 0.1)}) infinite}`
 }
 
+// ---------------------------------------------------------------- the lander's fuel gauge
+
+function hslHex(hue, s, l) {
+  const k = (n) => (n + hue / 30) % 12
+  const a = s * Math.min(l, 1 - l)
+  const channel = (n) => Math.round((l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))) * 255)
+
+  return `#${[0, 8, 4].map((n) => channel(n).toString(16).padStart(2, '0')).join('')}`
+}
+
+/** The gauge's color with `used` % of the 5-hour limit used: green, through yellow and orange, to red at 99 %. */
+export function fuelColor(used) {
+  return hslHex(120 * (1 - Math.min(99, Math.max(0, used)) / 99), 0.62, 0.52)
+}
+
+/**
+ * The 5-hour usage limit as the lander's fuel gauge, along the middle of its gold band: full and
+ * green with nothing used, shorter and warmer as the limit is used, down to a one-pixel red sliver
+ * at the end. `used` is a percentage, or -1 before the first reading, which draws no gauge.
+ */
+export function fuelSvg(used) {
+  if (!(used >= 0)) {
+    return ''
+  }
+  const [x, y, cells] = FX.fuelGauge
+  const p = EARTH.pixel
+  const u = Math.min(100, used)
+  const filled = Math.max(1, Math.ceil(((100 - u) / 100) * cells - 1e-9))
+
+  return `<rect x="${x}" y="${y}" width="${cells * p}" height="${p}" fill="#1b1d2e"/>` +
+    `<rect x="${x}" y="${y}" width="${filled * p}" height="${p}" fill="${fuelColor(u)}"/>`
+}
+
 // ---------------------------------------------------------------- the twinkle
 
 /**
@@ -247,7 +280,7 @@ const HOLD_CSS = '.hold-still{animation:hold-still 9s infinite}@keyframes hold-s
  * scene with all its motion taken out. Every moving part's plain markup holds where it is at the
  * drawing's moment, so all three look the same then.
  */
-export function sceneSvg(percent, nowMs, activity, mode = 'moving') {
+export function sceneSvg(percent, nowMs, activity, mode = 'moving', fuel = -1) {
   const sceneMs = activity ? sceneTime(activity, nowMs) : nowMs
   // Whole art pixels, so the Earth stays on the scene's pixel grid.
   const y = Math.round(earthY(percent) / EARTH.pixel) * EARTH.pixel
@@ -270,9 +303,10 @@ export function sceneSvg(percent, nowMs, activity, mode = 'moving') {
     NT: rest.night,
     DK: rest.dusk,
     CL: String(rest.clouds),
+    FUEL: fuelSvg(fuel),
   }
 
-  const svg = TEMPLATE.replace(/__(EY|GA|CSS|SKYFX|EARTHFX|CREW|ROVERS|NT|DK|CL|L(\d+)|T(\d))__/g, (_, name, light, group) =>
+  const svg = TEMPLATE.replace(/__(EY|GA|CSS|SKYFX|EARTHFX|CREW|ROVERS|NT|DK|CL|FUEL|L(\d+)|T(\d))__/g, (_, name, light, group) =>
     light !== undefined
       ? String(rest.lights[Number(light)] ?? 0)
       : group !== undefined

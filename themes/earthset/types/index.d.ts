@@ -45,6 +45,10 @@ declare module 'claude-code' {
       pinned: EarthsetPin
       activity: Shaped<EarthsetActivity>
       watch: EarthsetWatch
+      /** The 5-hour usage limit's percentage used, in 5 % steps, at the last reading; -1 before one. */
+      fuel: number
+      /** A percentage pinned with `/earthset fuel <0-100>`, or -1 to follow the limit. */
+      fuelPinned: number
     }
   }
 }

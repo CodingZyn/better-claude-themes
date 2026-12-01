@@ -32,6 +32,7 @@ It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.se
 | A shell command runs in the background | A gold cargo crawler on treads, with a satellite dish, rolls in and parks. This covers commands started in the background, ones you move there with Ctrl+B, and ones moved there because they ran long. |
 | Either finishes, fails or is stopped | Its rover drives off the right edge and is gone. Its light turns white when done, red when it failed or was stopped. A waiting rover takes its lane. |
 | More than three are running | At most three rovers are on screen; the rest wait in the lander, whose beacon glows amber. |
+| You use your 5-hour usage limit | A fuel gauge along the middle of the lander's gold band: full and green with nothing used, it shrinks and warms through yellow and orange as the limit is used, down to a one-pixel red sliver near the end. It reads the limit after each reply, in 5 % steps, and shows once there is a first reading. |
 | A git commit works | A small white rocket with red fins leaves the Earth. |
 | A git push works | A longer silver-blue rocket with a cool blue flame and a trail leaves the Earth. |
 | You send a message | A slow shooting star crosses the sky. |
@@ -78,6 +79,8 @@ Type these at the Code tab prompt:
 | `/earthset demo` | Plays every session effect once: an agent's rover and a shell command's crawler, both rockets, a shooting star, the alien waving, the backpack light, and the rovers driving off after a minute |
 | `/earthset 85` | Pins Earth at 85 % (or any 0–100) to preview how it looks |
 | `/earthset live` | Follows the context window again |
+| `/earthset fuel 80` | Pins the lander's fuel gauge at 80 % (or any 0–100) of the 5-hour limit used, to preview it |
+| `/earthset fuel live` | Follows the 5-hour limit again |
 | `/earthset off` | Removes the theme now. It stays off in new sessions until `/earthset on` |
 | `/earthset on` | Brings the theme back |
 

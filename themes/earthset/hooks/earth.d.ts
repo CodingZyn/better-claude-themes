@@ -19,4 +19,8 @@ export declare function restState(nowMs: number): { night: string; dusk: string;
 export declare function twinkle(sceneMs: number): { period: number; at: number; level: number }[]
 /** CSS with every animation and transition taken out, as the app's still frame shows it. */
 export declare function stillCss(css: string): string
-export declare function sceneSvg(percent: number, nowMs: number, activity?: EarthsetActivity, mode?: 'moving' | 'hold' | 'still'): string
+/** The lander's fuel gauge's color with `used` % of the 5-hour limit used. */
+export declare function fuelColor(used: number): string
+/** The lander's fuel gauge for `used` % of the 5-hour limit, or nothing for -1 (no reading yet). */
+export declare function fuelSvg(used: number): string
+export declare function sceneSvg(percent: number, nowMs: number, activity?: EarthsetActivity, mode?: 'moving' | 'hold' | 'still', fuel?: number): string

@@ -18,6 +18,9 @@ const activity = atom({ plugin: 'earthset', key: 'activity' } as const, emptyAct
 // The context window's tokens at the last reading (-1 before the first, as after /clear), and
 // whether the compaction hook has already played the supernova for the next fall.
 const watch = atom({ plugin: 'earthset', key: 'watch' } as const, { tokens: -1, covered: false })
+// The 5-hour usage limit for the lander's fuel gauge, and a percentage pinned to preview it.
+const fuel = atom({ plugin: 'earthset', key: 'fuel' } as const, -1)
+const fuelPinned = atom({ plugin: 'earthset', key: 'fuelPinned' } as const, -1)
 
 // Deep navy with a violet lean, dark only, so text stays clear over the night sky.
 // The app draws the scene across the whole window but paints its side panels solid with
@@ -50,7 +53,7 @@ const LOOK: ThemeSetArgs = {
 }
 
 const HELP =
-  'Earthset commands: /earthset demo (play every effect once), /earthset nova (play a compaction supernova), /earthset off, /earthset on, /earthset 0-100 (pin Earth to a percentage to preview), /earthset live (follow the context window again).'
+  'Earthset commands: /earthset demo (play every effect once), /earthset nova (play a compaction supernova), /earthset off, /earthset on, /earthset 0-100 (pin Earth to a percentage to preview), /earthset live (follow the context window again), /earthset fuel 0-100 (pin the lander\'s fuel gauge to a share of the 5-hour limit used, to preview it), /earthset fuel live (follow the limit again).'
 
 async function isOn($: EngineInterface): Promise<boolean> {
   return (await $.store.get('isOn')) !== false
@@ -62,10 +65,19 @@ async function applyLook($: EngineInterface): Promise<void> {
   $.ui.status(set.isDrawn ? undefined : `earthset: ${set.reason}`)
 }
 
-// Reads the context window as the status line has it; writes only when Earth would move.
+// Reads the context window as the status line has it; writes only when Earth would move. Reads the
+// 5-hour usage limit too, for the lander's fuel gauge, in 5 % steps for the same reason.
 async function refresh($: EngineInterface): Promise<void> {
-  const { context } = await $.session.usage()
+  const { context, rateLimits } = await $.session.usage()
+  const fiveHour = rateLimits.find((limit) => limit.kind === 'five_hour')
 
+  if (fiveHour !== undefined) {
+    const used = snapPercent(fiveHour.percentUsed)
+
+    if ((await read($, fuel)) !== used) {
+      await update($, fuel, () => used)
+    }
+  }
   if (context.percent === undefined) {
     return
   }
@@ -150,8 +162,16 @@ async function liveAgents($: EngineInterface): Promise<LiveAgent[]> {
 async function summary($: EngineInterface): Promise<string> {
   const pin = await read($, pinned)
   const where = pin >= 0 ? `pinned at ${pin}% (run /earthset live to follow the context window)` : `following the context window, now about ${await read($, live)}%`
+  const fuelPin = await read($, fuelPinned)
+  const used = await read($, fuel)
+  const gauge =
+    fuelPin >= 0
+      ? `the lander's fuel gauge pinned at ${fuelPin}% used (run /earthset fuel live to follow the 5-hour limit)`
+      : used >= 0
+        ? `the lander's fuel gauge showing about ${used}% of the 5-hour limit used`
+        : "no 5-hour limit reading yet, so no fuel gauge"
 
-  return `Earthset is ${(await isOn($)) ? 'on' : 'off'}, Earth ${where}.`
+  return `Earthset is ${(await isOn($)) ? 'on' : 'off'}, Earth ${where}, ${gauge}.`
 }
 
 export const register: Register = on => {
@@ -164,7 +184,7 @@ export const register: Register = on => {
     await $.command.register({
       name: 'earthset',
       description: 'Earthset theme: turn it off or on, or preview Earth at a percentage',
-      argumentHint: 'demo | nova | off | on | live | 0-100',
+      argumentHint: 'demo | nova | off | on | live | 0-100 | fuel 0-100 | fuel live',
     })
     // An earlier version kept a style choice here; there is one style now.
     await $.store.delete('style')
@@ -383,6 +403,21 @@ export const register: Register = on => {
 
       return { text: await summary($) }
     }
+    if (arg === 'fuel live') {
+      await update($, fuelPinned, () => -1)
+      await refresh($)
+
+      return { text: await summary($) }
+    }
+    const fuelArg = /^fuel (\d{1,3})%?$/.exec(arg)
+
+    if (fuelArg) {
+      const value = Math.min(100, Number(fuelArg[1]))
+
+      await update($, fuelPinned, () => value)
+
+      return { text: `Earthset: the lander's fuel gauge pinned at ${value}% of the 5-hour limit used. Run /earthset fuel live to follow the limit again.` }
+    }
     if (arg === 'live') {
       await update($, pinned, () => -1)
       await refresh($)
@@ -416,12 +451,14 @@ export const register: Register = on => {
     const { Shader, Svg } = $.ui.resolve(e)
     const pin = await read($, pinned)
     const percent = pin >= 0 ? pin : await read($, live)
+    const fuelPin = await read($, fuelPinned)
+    const used = fuelPin >= 0 ? fuelPin : await read($, fuel)
     const act = await read($, activity)
     const now = await $.clock.now()
     const mode = novaMode(act, now)
     const nova = mode === 'still' ? novaClock(act, now) : null
-    const key = JSON.stringify([percent, { ...act, nova: null }, mode])
-    const source = mode === 'still' && lastScene?.key === key ? lastScene.source : sceneSvg(percent, now, act, mode)
+    const key = JSON.stringify([percent, { ...act, nova: null }, mode, used])
+    const source = mode === 'still' && lastScene?.key === key ? lastScene.source : sceneSvg(percent, now, act, mode, used)
 
     lastScene = { key, source }
     const scene = <Svg source={source} alt={ALT} />
