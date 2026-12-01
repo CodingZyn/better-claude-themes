@@ -53,15 +53,13 @@ const { theme, problems } = makeColors({
 // The messages, kept quiet. Your own sit in a navy bubble with a faint violet edge, as see-through
 // as the app keeps one: over a backdrop it holds words at 3:1 against anything that could lie behind
 // them, and draws its own bubble in place of one too faint for that. For this navy its check keeps
-// 55 % and up, so it is 58 %. Each run of Claude's words asks for a barely-there dark panel. Both
-// keep the app's fonts.
+// 55 % and up, so it is 58 %. It keeps the app's fonts, and Claude's replies keep the app's own look.
 
 const LOOK: ThemeSetArgs = {
   colors: theme,
   backdrop: { scene: SCENE_NAME, glass: { blur: 0, tint: '#070712', opacity: 0.3 } },
   style: {
     UserMessage: { color: 'text-primary', backgroundColor: '#12142c94', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 },
-    AssistantMessage: { color: 'text-primary', backgroundColor: '#0707124d', radius: 10, paddingX: 12, paddingY: 8 },
   },
 }
 

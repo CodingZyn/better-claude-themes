@@ -665,7 +665,7 @@ test('every space phrase still says the kind of step it stands for', () => {
   }
 })
 
-test('the messages are styled quietly: a see-through navy bubble with a faint violet edge, and a faint panel', async ($, on) => {
+test('your messages are styled quietly: a see-through navy bubble with a faint violet edge', async ($, on) => {
   const themes: any[] = []
 
   engine(on, { value: 10 }, themes)
@@ -675,9 +675,8 @@ test('the messages are styled quietly: a see-through navy bubble with a faint vi
   // Your bubble: navy at 58 %, filled to its faint violet edge. The app's check keeps a navy bubble
   // from 55 % over a backdrop, and draws its own in place of a fainter one.
   expect(style?.UserMessage).toEqual({ color: 'text-primary', backgroundColor: '#12142c94', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 })
-  expect(style?.AssistantMessage?.color).toBe('text-primary')
-  expect(style?.AssistantMessage?.backgroundColor).toBe('#0707124d')
-  // The app's own fonts and sizes.
+  // Claude's replies, and the app's own fonts and sizes, as they are.
+  expect(style?.AssistantMessage).toBe(undefined)
   expect(style?.Text).toBe(undefined)
 })
 
