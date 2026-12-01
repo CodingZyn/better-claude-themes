@@ -665,14 +665,26 @@ test('every space phrase still says the kind of step it stands for', () => {
   }
 })
 
-test('the messages are styled quietly: a navy bubble with a faint violet edge, and a faint panel', async ($, on) => {
+test('the messages are styled quietly: a clear bubble with a faint violet edge, and a faint panel', async ($, on) => {
   const themes: any[] = []
 
   engine(on, { value: 10 }, themes)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const style = themes[0]?.style
 
-  expect(style?.UserMessage).toEqual({ color: 'text-primary', backgroundColor: 'transparent', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 })
+  // Your bubble: a clear drawing, a faint violet rounded outline with an empty middle, and navy at
+  // 60 % that the app paints under the words alone (its check keeps a backing from 55 %).
+  const bubble = style?.UserMessage
+
+  expect(bubble?.color).toBe('text-primary')
+  expect(bubble?.backgroundColor).toBe('#12142c99')
+  const drawing = bubble?.fill?.vector
+
+  expect(drawing?.viewBox).toBe(32)
+  expect(drawing?.slice).toBe(15)
+  expect(drawing?.paths).toEqual([{ d: expect.stringMatching(/^M/), strokeWidth: 1, color: '#7a6cc04d' }])
+  // Opposite cuts leave a middle to stretch, and no edge is past the app's 48 points.
+  expect(2 * (drawing?.slice ?? 0) < (drawing?.viewBox ?? 0) && (drawing?.slice ?? 99) <= 48).toBe(true)
   expect(style?.AssistantMessage?.color).toBe('text-primary')
   expect(style?.AssistantMessage?.backgroundColor).toBe('#0707124d')
   // The app's own fonts and sizes.
