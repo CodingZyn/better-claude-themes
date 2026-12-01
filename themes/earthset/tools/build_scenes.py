@@ -96,30 +96,58 @@ def num(v):
     return s[:-2] if s.endswith(".0") else s
 
 
-def runs_path(cells, s=P):
+def row_runs(cells):
+    """Each row's runs of neighbouring cells, as (x, y, width, 1) in cells."""
     rows = {}
     for cx, cy in cells:
-        rows.setdefault(cy, []).append(cx)
-    parts = []
-    for cy in sorted(rows):
-        xs = sorted(set(rows[cy]))
-        start = prev = xs[0]
-        for c in xs[1:] + [None]:
-            if c is not None and c == prev + 1:
-                prev = c
-                continue
-            w = (prev - start + 1) * s
-            parts.append(f"M{start * s} {cy * s}h{w}v{s}h-{w}z")
-            if c is not None:
-                start = prev = c
+        rows.setdefault(cy, set()).add(cx)
+    out = []
+    for cy, xs in rows.items():
+        xs = sorted(xs)
+        start = xs[0]
+        for a, b in zip(xs, xs[1:] + [None]):
+            if b != a + 1:
+                out.append((start, cy, a - start + 1, 1))
+                start = b
+    return out
+
+
+def rects(cells):
+    """Each row's runs, joined with the runs below them while they line up exactly: (x, y, w, h)."""
+    out, open_ = [], {}
+    for x, y, w, _ in sorted(row_runs(cells), key=lambda t: (t[1], t[0])):
+        key = (x, w)
+        r = open_.get(key)
+        if r is not None and r[1] + r[2] == y:
+            open_[key] = (r[0], r[1], r[2] + 1)
+            continue
+        if r is not None:
+            out.append((x, r[1], w, r[2]))
+        open_[key] = (x, y, 1)
+    out += [(x, y, w, h) for (_, w), (x, y, h) in open_.items()]
+    return sorted(out, key=lambda t: (t[1], t[0]))
+
+
+def runs_path(cells, s=P, merge=True):
+    """The cells as one path: rectangles of cells (or, without merge, each row's runs on their own,
+    for art drawn turned, where joining rows would shift its anti-aliased edges), each placed
+    relative to where the last ended and left open, as a fill closes it. Draws the very same
+    squares as one square a cell, in far fewer characters."""
+    parts, px, py = [], 0, 0
+    pieces = rects(cells) if merge else sorted(row_runs(cells), key=lambda t: (t[1], t[0]))
+    for i, (x, y, w, h) in enumerate(pieces):
+        X, Y, W, H = x * s, y * s, w * s, h * s
+        parts.append(f"M{X} {Y}" if i == 0 else f"m{X - px} {Y - py}")
+        parts.append(f"h{W}v{H}h-{W}")
+        px, py = X, Y + H
     return "".join(parts)
 
 
-def grid_paths(grid, attrs="", s=P):
+def grid_paths(grid, attrs="", s=P, merge=True):
     by = {}
     for cell, color in grid.items():
         by.setdefault(color, []).append(cell)
-    return "".join(f'<path fill="{c}"{attrs} d="{runs_path(cells, s)}"/>' for c, cells in by.items())
+    return "".join(f'<path fill="{c}"{attrs} d="{runs_path(cells, s, merge)}"/>' for c, cells in by.items())
 
 
 def stepped(fn, color):
@@ -318,7 +346,7 @@ def pixel_scene():
             if d < 14:
                 core[(gx, gy)] = "#f3dcae" if d < 4 else "#d9a7b8" if d < 8 else "#9a7cc4"
     out.append(GAL_OPEN + '<circle r="330" fill="url(#gcore)" opacity=".28"/>'
-               + f'<g opacity=".35">{grid_paths(core)}</g>' + grid_paths(gal) + GAL_CLOSE)
+               + f'<g opacity=".35">{grid_paths(core, merge=False)}</g>' + grid_paths(gal, merge=False) + GAL_CLOSE)
 
     # earth
     out.append("__SKYFX__")
