@@ -383,7 +383,7 @@ NIGHT_CYCLE = 480
 # The night layer's tilt, in degrees: the sun lights the Earth from the upper right, as the
 # old fixed crescent had it.
 NIGHT_TILT = -25
-# The clouds drift one art pixel at a time, a full lap of CLOUD_PERIOD units in CLOUD_CYCLE seconds.
+# The clouds glide steadily, a full lap of CLOUD_PERIOD units in CLOUD_CYCLE seconds.
 CLOUD_CYCLE = 900
 CLOUD_PERIOD = 2 * EARTH_R
 
@@ -463,7 +463,7 @@ def cloud_on(cx, cy):
 
 def earth_clouds():
     """Three laps of the cloud pattern, wide enough for any point in the drift; the hooks module
-    slides the group by whole art pixels. A cloud's lower edge is a shade darker."""
+    glides the group across. A cloud's lower edge is a shade darker."""
     R = EARTH_R // P
     period = CLOUD_PERIOD // P
     cells = {}

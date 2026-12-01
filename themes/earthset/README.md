@@ -46,7 +46,7 @@ Every effect glides slowly in small steps on a 0.1-second tick. The backdrop red
 
 - **Stars:** most stars fade down and back up, in four groups of 5, 7, 9 and 11 seconds.
 - **Day and night on Earth:** every 8 minutes the sun goes round once. Night creeps in from the lower left along the true day/night line, tilted as if the sun shines from the upper right, with a soft dusk edge; it covers the whole Earth, then draws back off the upper right. City lights fade on as night reaches them and off as day returns. Set `NIGHT_CYCLE` and `NIGHT_TILT` in `tools/build_scenes.py` to change its length and angle.
-- **Clouds:** they drift across the Earth one art pixel at a time, about one step every 25 seconds, a full lap every 15 minutes (`CLOUD_CYCLE`). Night darkens them too.
+- **Clouds:** they glide steadily across the Earth, a tiny step every 0.1 seconds, a full lap every 15 minutes (`CLOUD_CYCLE`). Night darkens them too.
 - **Galaxy:** one full turn every 10 minutes, gliding in a tiny step every 0.1 seconds. Set `GALAXY_TURN` in `tools/build_scenes.py` and `hooks/earth.js` to change it.
 - **Repaints:** every change falls on a shared 0.1-second tick, so the scene repaints at most ten times a second.
 - **No freezes:** the scene uses no `@media` rule except reduced motion, and no `shape-rendering`. Either one can freeze a desktop backdrop's animation.

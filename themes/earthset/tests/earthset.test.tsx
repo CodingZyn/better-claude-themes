@@ -271,19 +271,19 @@ test('night sweeps across the Earth and back, along the day/night line', () => {
   expect(sceneSvg(20, 0)).toContain('class="nt" transform="scale(0 1)"')
 })
 
-test('the night is tilted like the old crescent, and the clouds drift a pixel at a time', () => {
+test('the night is tilted like the old crescent, and the clouds glide slowly and steadily', () => {
   const svg = sceneSvg(20, 0)
 
   expect(svg).toContain('<g transform="rotate(-25)">')
   expect(svg).toContain('clip-path="url(#edisk)"')
   const { cycle, period } = FX.earthNight.clouds
   const css = cloudCss(123_456_789)
-  const x0 = Number(css.match(/0%\{transform:translateX\((-?\d+)px\)/)?.[1])
+  const x0 = Number(css.match(/0%\{transform:translateX\((-?[0-9.]+)px\)/)?.[1])
+  const x1 = Number(css.match(/100%\{transform:translateX\((-?[0-9.]+)px\)/)?.[1])
 
-  // Starts on whole art pixels, laps the pattern once per cycle, one pixel per step.
-  expect(x0 % EARTH.pixel).toBe(0)
-  expect(css).toContain(`100%{transform:translateX(${x0 + period}px)}`)
-  expect(css).toContain(`animation:cl ${cycle}s steps(${period / EARTH.pixel}) infinite`)
-  // Very slow: well over ten seconds between steps.
-  expect(cycle / (period / EARTH.pixel)).toBeGreaterThan(10)
+  // Laps the pattern once per cycle, in a step every 0.1 s: no pauses, no jumps.
+  expect(Math.round((x1 - x0) * 100) / 100).toBe(period)
+  expect(css).toContain(`animation:cl ${cycle}s steps(${cycle * 10}) infinite`)
+  // Each step moves far less than an art pixel.
+  expect(period / (cycle * 10)).toBeLessThan(EARTH.pixel / 50)
 })

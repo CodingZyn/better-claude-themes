@@ -112,16 +112,15 @@ export function nightCss(nowMs) {
 }
 
 /**
- * The clouds' drift for a drawing at `nowMs`: one art pixel at a time, a full lap of the
- * repeating pattern per cycle, starting from where the clock says the drift has got to.
+ * The clouds' drift for a drawing at `nowMs`: a steady glide, a tiny step every 0.1 s, a full lap
+ * of the repeating pattern per cycle, starting from where the clock says the drift has got to.
  */
 export function cloudCss(nowMs) {
   const { cycle, period } = FX.earthNight.clouds
-  const px = EARTH.pixel
-  const x0 = Math.floor(((((nowMs / 1000) % cycle) / cycle) * period) / px) * px
+  const x0 = Math.round(((((nowMs / 1000) % cycle) / cycle) * period) * 100) / 100
 
-  return `@keyframes cl{0%{transform:translateX(${x0}px)}100%{transform:translateX(${x0 + period}px)}}` +
-    `.cl{animation:cl ${cycle}s steps(${Math.round(period / px)}) infinite}`
+  return `@keyframes cl{0%{transform:translateX(${x0}px)}100%{transform:translateX(${Math.round((x0 + period) * 100) / 100}px)}}` +
+    `.cl{animation:cl ${cycle}s steps(${Math.round(cycle / 0.1)}) infinite}`
 }
 
 /**
