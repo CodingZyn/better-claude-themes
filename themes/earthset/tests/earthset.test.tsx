@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { NOVA_LEAD, emptyActivity, novaStart } from '../hooks/activity.js'
 import { cloudCss, earthY, fuelColor, fuelSvg, nightCss, nightSpan, sceneSvg, snapPercent, stillCss, twinkle } from '../hooks/earth.js'
 import { EARTH, FX } from '../hooks/scenes.js'
-import { SPACE_WORDS } from '../hooks/spinner.js'
+import { SPACE_PHRASES, SPACE_WORDS } from '../hooks/spinner.js'
 
 const BACKDROP = {
   plugin: 'earthset',
@@ -557,8 +557,16 @@ test('the spinner speaks space only where it would say nothing of what Claude is
 
   expect(SPACE_WORDS.thinking).toContain(next)
   expect(next === thinking).toBe(false)
-  // A step that says what it is doing, or a message, is left as it is.
+  // "Thinking" says nothing more either; a plain phrase for the kind of step gets a space one
+  // that says the same.
+  expect(SPACE_WORDS.thinking).toContain(await draw({ word: 'Thinking', mode: 'thinking' }))
+  expect(await draw({ word: 'Running a command', mode: 'tool-use' })).toBe('Sending a command to the rover')
+  expect(await draw({ word: 'Running agent', mode: 'tool-use' })).toBe('Sending out a rover')
+  expect(await draw({ word: 'Updating todos', mode: 'tool-use' })).toBe('Updating the mission checklist')
+  // A step that names what it works on, a rare step's own phrase, or a message, is left as it is.
   expect(await draw({ word: 'Creating notes.md', mode: 'tool-use' })).toBe('Creating notes.md')
+  expect(await draw({ word: 'Running npm test', mode: 'tool-use' })).toBe('Running npm test')
+  expect(await draw({ word: 'Changing notification sound', mode: 'tool-use' })).toBe('Changing notification sound')
   expect(await draw({ word: 'Working', mode: 'thinking', message: 'Compacting conversation' })).toBe('Working')
   // The terminal's playful verb says nothing, so it goes; elsewhere an unknown word stays.
   expect(SPACE_WORDS.responding).toContain(await draw({ word: 'Sauteing', mode: 'responding' }, 'terminal'))
@@ -568,6 +576,41 @@ test('the spinner speaks space only where it would say nothing of what Claude is
   expect(await draw({ word: 'Working', mode: 'thinking' })).toBe('Working')
 })
 
+test('every space phrase still says the kind of step it stands for', () => {
+  // What each one must still say. A new phrase needs a line here too.
+  const keeps: Record<string, RegExp> = {
+    'Running a command': /command/,
+    'Running a command on your computer': /command.*computer/,
+    'Starting command in terminal': /command.*terminal/,
+    'Checking command output': /command/,
+    'Running code': /code/,
+    Running: /Launching/,
+    'Running agent': /rover/,
+    'Running workflow': /mission/,
+    'Listing files': /files/,
+    Searching: /Scanning/,
+    'Searching files': /Scanning the files/,
+    'Searching web': /Scanning the web/,
+    'Loading tools': /tools/,
+    Waiting: /Holding/,
+    'Waiting for results': /Waiting/,
+    'Asking a question': /question/,
+    'Starting a plan': /plan/,
+    'Proposing a plan': /Proposing a .*plan/,
+    'Writing draft': /Drafting/,
+    'Sending message': /message/,
+    'Updating todos': /Updating .*checklist/,
+    'Reading memory': /Reading .*log/,
+    'Checking memory': /Checking .*log/,
+    'Updating memory': /Updating .*log/,
+  }
+
+  expect(Object.keys(SPACE_PHRASES).sort()).toEqual(Object.keys(keeps).sort())
+  for (const [plain, space] of Object.entries(SPACE_PHRASES)) {
+    expect([plain, space, keeps[plain]?.test(space)]).toEqual([plain, space, true])
+  }
+})
+
 test('the messages are styled quietly: a navy bubble with a faint violet edge, and a faint panel', async ($, on) => {
   const themes: any[] = []
 
@@ -575,7 +618,7 @@ test('the messages are styled quietly: a navy bubble with a faint violet edge, a
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const style = themes[0]?.style
 
-  expect(style?.UserMessage).toEqual({ color: 'text-primary', backgroundColor: '#12142ce6', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 })
+  expect(style?.UserMessage).toEqual({ color: 'text-primary', backgroundColor: '#12142cb8', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 })
   expect(style?.AssistantMessage?.color).toBe('text-primary')
   expect(style?.AssistantMessage?.backgroundColor).toBe('#0707124d')
   // The app's own fonts and sizes.

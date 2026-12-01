@@ -55,7 +55,7 @@ const LOOK: ThemeSetArgs = {
   colors: theme,
   backdrop: { scene: SCENE_NAME, glass: { blur: 0, tint: '#070712', opacity: 0.3 } },
   style: {
-    UserMessage: { color: 'text-primary', backgroundColor: '#12142ce6', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 },
+    UserMessage: { color: 'text-primary', backgroundColor: '#12142cb8', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 },
     AssistantMessage: { color: 'text-primary', backgroundColor: '#0707124d', radius: 10, paddingX: 12, paddingY: 8 },
   },
 }
