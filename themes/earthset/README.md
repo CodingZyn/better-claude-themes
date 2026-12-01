@@ -35,7 +35,7 @@ It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.se
 | A git commit works | A small white rocket with red fins leaves the Earth. |
 | A git push works | A longer silver-blue rocket with a cool blue flame and a trail leaves the Earth. |
 | You send a message | A slow shooting star crosses the sky. |
-| Claude is working | The astronaut's helmet light pulses gently. |
+| Claude is working | The red light on the astronaut's backpack pulses. |
 | Claude asks you a question | The alien turns to you and waves until you answer. |
 
 An agent leaves when the session stops listing it as running. A background shell command leaves when Claude receives its finish notice or it is stopped; one never reported on leaves after three hours.
@@ -57,7 +57,7 @@ Type these at the Code tab prompt:
 | Command | What it does |
 | --- | --- |
 | `/earthset` | Shows the current state and the command list |
-| `/earthset demo` | Plays every session effect once: an agent's rover and a shell command's crawler, both rockets, a shooting star, the alien waving, the helmet light, and the rovers driving off after a minute |
+| `/earthset demo` | Plays every session effect once: an agent's rover and a shell command's crawler, both rockets, a shooting star, the alien waving, the backpack light, and the rovers driving off after a minute |
 | `/earthset 85` | Pins Earth at 85 % (or any 0–100) to preview how it looks |
 | `/earthset live` | Follows the context window again |
 | `/earthset off` | Removes the theme now. It stays off in new sessions until `/earthset on` |

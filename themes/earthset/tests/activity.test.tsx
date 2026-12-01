@@ -131,7 +131,8 @@ test('the crew shows working and waiting', () => {
   const waiting = fxParts(setCrew(emptyActivity(), 'waiting'), T0)
   const idle = fxParts(emptyActivity(), T0)
 
-  expect(working.crew).toContain('#bff0ff')
+  expect(working.crew).toContain(`x="${FX.astroPack[0]}" y="${FX.astroPack[1]}"`)
+  expect(working.crew).toContain('class="bp"')
   expect(waiting.css).toContain('.alien{display:none}')
   expect(waiting.crew).toContain('class="wv"')
   expect(idle.crew).toBe('')

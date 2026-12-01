@@ -45,5 +45,6 @@ export declare const FX: {
   alienAt: Point
   alienShoulder: Point
   landerBeacon: Point
-  astroLight: Point
+  /** The red light on the astronaut's backpack: x, y, width, height. */
+  astroPack: [number, number, number, number]
 }

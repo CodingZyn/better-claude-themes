@@ -142,7 +142,7 @@ export const register: Register = on => {
     return result
   })
 
-  // Claude starts working on a request: the astronaut's helmet light comes on.
+  // Claude starts working on a request: the red light on the astronaut's backpack pulses.
   on('turn.start', async ($, e, next) => {
     const result = await next(e)
 
@@ -253,7 +253,7 @@ export const register: Register = on => {
 
     // Plays every session effect once, so each can be checked without waiting for it to happen:
     // an agent's rover and a shell command's crawler, both rockets, a shooting star, the alien
-    // waving, then the helmet light, then the rovers driving off.
+    // waving, then the backpack light, then the rovers driving off.
     if (arg === 'demo') {
       await changeActivity($, (act, now) =>
         setCrew(addStar(addRocket(addRocket(spawnAgent(spawnAgent(act, DEMO.agent, now, false), DEMO.shell, now, true), 'commit', now), 'push', now), now), 'waiting'),
@@ -266,7 +266,7 @@ export const register: Register = on => {
         text:
           'Earthset demo: a white rover (a subagent) and a gold crawler (a background shell command) roll in and park, ' +
           'a commit rocket and a push rocket leave the Earth, and a shooting star crosses. The alien waves for 20 seconds, ' +
-          'then the helmet light pulses for 20, and after a minute both rovers drive off.',
+          'then the backpack light pulses for 20, and after a minute both rovers drive off.',
       }
     }
     if (arg === 'off') {

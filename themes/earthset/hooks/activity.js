@@ -6,8 +6,8 @@
 // - a rocket leaving the Earth for each git commit (small, white and red) and push (long,
 //   silver-blue with a cool flame);
 // - a slow shooting star for each message you send;
-// - the crew: the astronaut's helmet light pulses while Claude works, and the alien turns to
-//   you and waves while Claude waits on your answer.
+// - the crew: the red light on the astronaut's backpack pulses while Claude works, and the
+//   alien turns to you and waves while Claude waits on your answer.
 // The hooks module keeps the state and calls these. Every one-shot motion is drawn from where
 // it is at the moment of drawing, over what is left of it, so a redraw can never send anything
 // back; every step lands on a 0.1 s tick.
@@ -229,7 +229,7 @@ function drawRovers(act, now, out) {
   if (act.agents.some((a) => a.lane < 0 && a.status === 'running')) {
     const [bx, by] = FX.landerBeacon
 
-    out.rovers += `<rect x="${bx}" y="${by}" width="5" height="5" fill="#ffb84a" class="lp"/><rect x="${bx - 5}" y="${by - 5}" width="15" height="15" fill="#ffb84a" opacity=".25" class="lp"/>`
+    out.rovers += `<g class="lp"><g opacity=".25"><rect x="${bx - 5}" y="${by - 5}" width="15" height="15" fill="#ffb84a"/></g><rect x="${bx}" y="${by}" width="5" height="5" fill="#ffb84a"/></g>`
   }
 }
 
@@ -303,9 +303,11 @@ function drawStars(act, now, out) {
 
 function drawCrew(act, now, out) {
   if (act.crew === 'working') {
-    const [x, y] = FX.astroLight
+    const [x, y, w, h] = FX.astroPack
 
-    out.crew += `<rect x="${x - 5}" y="${y - 5}" width="15" height="15" fill="#9fe8ff" opacity=".22" class="lp"/><rect x="${x}" y="${y}" width="5" height="5" fill="#bff0ff" class="lp"/>`
+    // The glow's own faintness sits on an inner group, so the pulse fades it rather than replacing it.
+    out.crew += `<g class="bp"><g opacity=".3"><rect x="${x - 5}" y="${y - 5}" width="${w + 10}" height="${h + 10}" fill="#ff4a3a"/></g>` +
+      `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#ff6a50"/></g>`
   }
   if (act.crew === 'waiting') {
     const [ax, ay] = FX.alienAt
@@ -329,6 +331,7 @@ export function fxParts(act, now) {
     `.t1{animation-delay:${loopDelay(5, now)}s}.t2{animation-delay:${loopDelay(7, now)}s}` +
     `.t3{animation-delay:${loopDelay(9, now)}s}.t4{animation-delay:${loopDelay(11, now)}s}` +
     `.lp{animation:lp 2.4s steps(24) ${loopDelay(2.4, now)}s infinite}@keyframes lp{0%,100%{opacity:1}50%{opacity:.3}}` +
+    `.bp{animation:bp 2.4s steps(24) ${loopDelay(2.4, now)}s infinite}@keyframes bp{0%,100%{opacity:1}50%{opacity:0}}` +
     `.fl{animation:fl 1.2s steps(12) ${loopDelay(1.2, now)}s infinite}@keyframes fl{0%,100%{opacity:1}50%{opacity:.55}}` +
     `.wv{animation:wv 3.2s steps(32) ${loopDelay(3.2, now)}s infinite}@keyframes wv{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(22deg)}}`
   return out

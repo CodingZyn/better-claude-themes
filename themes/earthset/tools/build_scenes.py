@@ -629,6 +629,16 @@ ALIEN_FRONT = [
 ALIEN_ARM = ["...GG", "..GGg", ".Gg..", "Gg..."]
 
 
+def astro_pack_light():
+    """The red light on the astronaut's backpack, found in the sprite: [x, y, width, height]."""
+    top = (ASTRO_BASE // P - len(ASTRONAUT)) * P
+    for r, line in enumerate(ASTRONAUT):
+        if "r" in line:
+            c = line.index("r")
+            return [ASTRO_X // P * P + c * P, top + r * P, line.count("r") * P, P]
+    raise SystemExit("the astronaut sprite has no red backpack light")
+
+
 def fx_data():
     return {
         "rover": sprite_svg(ROVER, ROVER_PAL),
@@ -650,7 +660,7 @@ def fx_data():
         "alienAt": [ALIEN_X // P * P, (ASTRO_BASE // P - len(ALIEN)) * P],
         "alienShoulder": [14 * P, 15 * P],
         "landerBeacon": [LANDER_X + 10 * P, (LANDER_BASE // P - len(LANDER)) * P - P],
-        "astroLight": [ASTRO_X + 11 * P, (ASTRO_BASE // P - len(ASTRONAUT)) * P + 2 * P],
+        "astroPack": astro_pack_light(),
     }
 
 

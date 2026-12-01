@@ -189,7 +189,7 @@ test('a subagent gets a rover that drives off when its run ends', async ($, on) 
   expect(leaving).toContain('#eef2ff')
 })
 
-test('a git commit launches a rocket, a message a shooting star, and work lights the helmet', async ($, on) => {
+test('a git commit launches a rocket, a message a shooting star, and work pulses the backpack light', async ($, on) => {
   agents = []
   engine(on, { value: 10 }, [])
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -201,7 +201,7 @@ test('a git commit launches a rocket, a message a shooting star, and work lights
   expect(await drawn($)).toContain('rotate(18)')
 
   await $.turn.start({ turnId: 't1', text: 'go' } as any)
-  expect(await drawn($)).toContain('#bff0ff')
+  expect(await drawn($)).toContain('#ff6a50')
 })
 
 test('/earthset demo shows both rover styles, both rockets, a star and the alien waving', async ($, on) => {
