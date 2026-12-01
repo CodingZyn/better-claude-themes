@@ -281,8 +281,38 @@ test('night sweeps across the Earth and back, along the day/night line', () => {
   expect(FX.earthNight.lights.length).toBeGreaterThan(10)
   expect(css).toContain(`animation:nt ${FX.earthNight.cycle}s steps(`)
   expect(/infinite[^}]*-\d/.test(css) || /s -\d/.test(css)).toBe(false)
-  // At rest (reduced motion) the Earth shows full daylight.
-  expect(sceneSvg(20, 0)).toContain('class="nt" transform="scale(0 1)"')
+  // At rest, a drawing at the start of the cycle shows full daylight.
+  expect(sceneSvg(20, 0)).toContain('class="nt" transform="translate(0 0) scale(0 1)"')
+})
+
+test('at rest every moving part holds where the drawing starts it, so a still copy matches the moving scene', () => {
+  // Two minutes into the 8-minute cycle: night covers half of each strip.
+  const svg = sceneSvg(20, 120_000)
+  const css = nightCss(120_000)
+  const first = (name: string) => css.match(new RegExp(`@keyframes ${name}\\{0%\\{([^}]*)\\}`))?.[1] ?? ''
+  const strip = (name: string) => first(name).match(/translateX\(([-0-9.]+)px\) scaleX\(([-0-9.]+)\)/) ?? []
+
+  // The night and the dusk hold their keyframes' first frame.
+  const [, a, w] = strip('nt')
+  const [, da, dw] = strip('dk')
+
+  expect(Number(w)).toBeGreaterThan(0.4)
+  expect(svg).toContain(`class="nt" transform="translate(${a} 0) scale(${w} 1)"`)
+  expect(svg).toContain(`class="dk" transform="translate(${da} 0) scale(${dw} 1)"`)
+  // Each city light holds its first frame's opacity, and the ones in the night are on.
+  const lights = FX.earthNight.lights.map((_, i) => first(`c${i}`).match(/opacity:([0-9.]+)/)?.[1])
+
+  lights.forEach((o, i) => expect(svg).toContain(`class="c${i}" opacity="${o}"`))
+  expect(lights.some((o) => o === '1')).toBe(true)
+  // The clouds hold where their glide starts, and the stars where their twinkle starts.
+  const x0 = cloudCss(120_000).match(/0%\{transform:translateX\(([-0-9.]+)px\)/)?.[1]
+
+  expect(svg).toContain(`class="cl" opacity=".9" transform="translate(${x0} 0)"`)
+  expect(svg).toContain('class="t1" opacity="1"')
+  expect(svg).toContain('class="t2" opacity="0.44"')
+  expect(svg).toContain('class="t3" opacity="0.26"')
+  expect(svg).toContain('class="t4" opacity="0.49"')
+  expect(/__[A-Z0-9]+__/.test(svg)).toBe(false)
 })
 
 test('the night is tilted like the old crescent, and the clouds glide slowly and steadily', () => {
@@ -347,12 +377,16 @@ test('while the supernova plays, a redraw that only moves it on keeps the very s
 
   expect(later.shader?.values).toEqual({ phase: 1, ago: 5, since: 0 })
   expect(later.svg).toBe(first.svg)
-  // Once it is over the shader goes, and the scene is drawn afresh from the clock as it is then.
+  // Once it is over the shader goes, and the scene is drawn afresh. Its slow loops stood still
+  // while it played (133 s, as this compaction never reported finishing), so the galaxy carries on
+  // from where it stood: 145 s on, it has turned for 12 s since.
   clockNow += 140_000
   const after = await backdrop($)
+  const angle = (ms: number) => Math.round((((ms / 1000) % 600) / 600) * 36000) / 100
 
   expect(after.shader).toBe(null)
-  expect(after.svg === first.svg).toBe(false)
+  expect(first.svg).toContain(`rotate(${angle(1_000_000)})`)
+  expect(after.svg).toContain(`rotate(${angle(1_012_000)})`)
 })
 
 test('after /clear, /resume or /branch the theme is set again and Earth follows the new context', async ($, on) => {

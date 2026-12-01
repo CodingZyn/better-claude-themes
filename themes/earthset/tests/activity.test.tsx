@@ -9,6 +9,7 @@ import {
   gitLaunches,
   prune,
   reconcile,
+  sceneTime,
   novaClock,
   novaDone,
   novaEndsIn,
@@ -189,6 +190,29 @@ test('a compaction starts the supernova clock; it bursts when compaction finishe
   expect(novaClock(done, T0 + 73_000)).toBe(null)
   expect(prune(done, T0 + 75_000).nova).toBe(null)
   expect(novaClock(emptyActivity(), T0)).toBe(null)
+})
+
+test("the scene's slow loops stand still while a supernova plays, then carry on from there", () => {
+  expect(sceneTime(emptyActivity(), T0 + 5000)).toBe(T0 + 5000)
+  const started = novaStart(emptyActivity(), T0)
+
+  expect(sceneTime(started, T0 + 5000)).toBe(T0)
+  // Finished 10 s in: the burst settles 23 s in, and until then the scene stands still.
+  const done = novaDone(started, T0 + 10_000)
+
+  expect(sceneTime(done, T0 + 22_000)).toBe(T0)
+  // Over: the scene carries on from where it stood, pruned or not.
+  expect(sceneTime(done, T0 + 23_500)).toBe(T0 + 500)
+  const pruned = prune(done, T0 + 23_500)
+
+  expect(pruned.nova).toBe(null)
+  expect(sceneTime(pruned, T0 + 23_500)).toBe(T0 + 500)
+  // A new supernova keeps the stillness of the last, pruned or not.
+  expect(sceneTime(novaStart(done, T0 + 30_000), T0 + 30_000)).toBe(T0 + 7000)
+  const again = novaDone(novaStart(pruned, T0 + 60_000), T0 + 60_000)
+
+  expect(sceneTime(again, T0 + 70_000)).toBe(T0 + 37_000)
+  expect(sceneTime(prune(again, T0 + 80_000), T0 + 80_000)).toBe(T0 + 38_000)
 })
 
 test('a compaction that finishes during the collapse bursts only once the collapse is over', () => {

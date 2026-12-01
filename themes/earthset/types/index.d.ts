@@ -23,6 +23,8 @@ export type EarthsetActivity = {
   crew: 'idle' | 'working' | 'waiting'
   /** A supernova for a compaction: when it started and, once known, when it finished (epoch ms). */
   nova: { start: number; done: number | null } | null
+  /** How long, in ms, the scene's slow loops have stood still for supernovas so far. */
+  paused?: number
 }
 
 declare module 'claude-code' {

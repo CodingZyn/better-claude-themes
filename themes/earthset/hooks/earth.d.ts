@@ -13,4 +13,6 @@ export declare function cloudCss(nowMs: number): string
 /** The day/night cycle's CSS for a drawing at `nowMs`. */
 export declare function nightCss(nowMs: number): string
 /** The scene's SVG document for a context percentage, the clock and the session's live effects. */
+/** Where the night, dusk, each city light and the clouds start a drawing at `nowMs`. */
+export declare function restState(nowMs: number): { night: string; dusk: string; lights: number[]; clouds: number }
 export declare function sceneSvg(percent: number, nowMs: number, activity?: EarthsetActivity): string

@@ -51,11 +51,13 @@ Every effect glides slowly in small steps on a 0.1-second tick. The backdrop red
 - **Galaxy:** one full turn every 10 minutes, gliding in a tiny step every 0.1 seconds. Set `GALAXY_TURN` in `tools/build_scenes.py` and `hooks/earth.js` to change it.
 - **Repaints:** every change falls on a shared 0.1-second tick, so the scene repaints at most ten times a second.
 - **No freezes:** the scene uses no `@media` rule except reduced motion, and no `shape-rendering`. Either one can freeze a desktop backdrop's animation.
-- **Reduced motion:** with it turned on in your system settings, the app removes all animation. The scene still draws complete, without the supernova.
+- **Reduced motion:** with it turned on in your system settings, the app removes all animation. The scene still draws complete, without the supernova: each moving part holds where it was when the scene was drawn, night and city lights included.
 
 ## The supernova on the GPU
 
 While the context window compacts, the theme wraps the scene in a shader, `hooks/nova.ts`, which the app runs on the graphics card. The shader reads the scene's own picture and redraws the galaxy's patch of sky through a shrink and a swirl, so the galaxy's stars and slow turn carry on inside it; it adds the dark hole, the flash and the shock ring on top. It keeps its own time from the moment it starts, so a redraw while it plays (compaction finishing) changes only its numbers, and the scene under it is handed back unchanged. Once the galaxy has settled the shader draws nothing, and the theme takes it away.
+
+- **A still scene while it plays:** under a shader the app shows a still copy of the scene, with none of its animation. So the scene's plain markup holds every moving part where it is at the moment of drawing (the night and dusk, each city light, the clouds, the twinkling stars, the galaxy's angle), and the copy looks just like the moving scene. The scene's slow loops (the galaxy's turn, day and night, the clouds) stand still for the length of the supernova and carry on from where they stood afterwards, so nothing jumps when the shader comes or goes.
 
 - **Cost:** `claude plugin validate` reports that it runs on any GPU, at 30 frames a second, about 10 ms a frame on a weak GPU, and only while a supernova plays.
 - **When it doesn't show:** under reduced motion, on an app that plays no shaders, or after the app has stopped a shader for flashing or running slowly (it then turns shaders off for up to 5 minutes). The scene shows as it is.

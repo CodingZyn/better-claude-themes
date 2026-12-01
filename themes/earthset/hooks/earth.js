@@ -1,4 +1,4 @@
-import { fxParts } from './activity.js'
+import { fxParts, sceneTime } from './activity.js'
 import { EARTH, FX, TEMPLATE } from './scenes.js'
 
 /** Earth moves in 5 % steps, so the backdrop redraws only when the change shows. */
@@ -75,8 +75,9 @@ function cycleFrames(deg0, span) {
 }
 
 // Each city light is on while the night covers its spot: from when the night reaches it to
-// when the night draws back past it, fading over a few seconds at each end.
-function lightFrames(u, deg0) {
+// when the night draws back past it, fading over a few seconds at each end. Its opacity at
+// keyframe times 0..100, for a cycle that starts now at `deg0`.
+function lightPoints(u, deg0) {
   const on = Math.acos(1 - 2 * u) / RAD
   const off = 360 - Math.acos(2 * u - 1) / RAD
   const at = (deg) => ((((deg - deg0) % 360) + 360) % 360) / 3.6
@@ -86,10 +87,42 @@ function lightFrames(u, deg0) {
     ? [[0, 0], [tOn, 0], [tOn + fade, 1], [tOff, 1], [tOff + fade, 0], [100, 0]]
     : [[0, 1], [tOff, 1], [tOff + fade, 0], [tOn, 0], [tOn + fade, 1], [100, 1]]
 
-  return points
-    .map(([t, o]) => [Math.min(100, Math.max(0, t)), o])
+  return points.map(([t, o]) => [Math.min(100, Math.max(0, t)), o])
+}
+
+function lightFrames(u, deg0) {
+  return lightPoints(u, deg0)
     .map(([t, o]) => `${r(t, 3)}%{opacity:${o}}`)
     .join('')
+}
+
+function nightDeg(nowMs) {
+  const cycle = FX.earthNight.cycle
+
+  return (((nowMs / 1000) % cycle) / cycle) * 360
+}
+
+function cloudX(nowMs) {
+  const { cycle, period } = FX.earthNight.clouds
+
+  return Math.round(((((nowMs / 1000) % cycle) / cycle) * period) * 100) / 100
+}
+
+/**
+ * Where the night, the dusk, each city light and the clouds start a drawing at `nowMs`, written
+ * into the plain markup: what a still copy of the scene shows, and reduced motion. The moving
+ * scene starts from the same place, as its keyframes begin there.
+ */
+export function restState(nowMs) {
+  const deg0 = nightDeg(nowMs)
+  const strip = ([a, b]) => `translate(${r(a)} 0) scale(${r(b - a)} 1)`
+
+  return {
+    night: strip(nightSpan(deg0)),
+    dusk: strip(duskSpan(deg0)),
+    lights: FX.earthNight.lights.map((u) => lightPoints(u, deg0)[0]?.[1] ?? 0),
+    clouds: cloudX(nowMs),
+  }
 }
 
 /**
@@ -99,7 +132,7 @@ function lightFrames(u, deg0) {
  */
 export function nightCss(nowMs) {
   const cycle = FX.earthNight.cycle
-  const deg0 = (((nowMs / 1000) % cycle) / cycle) * 360
+  const deg0 = nightDeg(nowMs)
   const steps = Math.max(1, Math.round(cycle / NIGHT_SAMPLES / 0.1))
   let css =
     `@keyframes nt{${cycleFrames(deg0, nightSpan)}}@keyframes dk{${cycleFrames(deg0, duskSpan)}}` +
@@ -117,32 +150,40 @@ export function nightCss(nowMs) {
  */
 export function cloudCss(nowMs) {
   const { cycle, period } = FX.earthNight.clouds
-  const x0 = Math.round(((((nowMs / 1000) % cycle) / cycle) * period) * 100) / 100
+  const x0 = cloudX(nowMs)
 
   return `@keyframes cl{0%{transform:translateX(${x0}px)}100%{transform:translateX(${Math.round((x0 + period) * 100) / 100}px)}}` +
     `.cl{animation:cl ${cycle}s steps(${Math.round(cycle / 0.1)}) infinite}`
 }
 
 /**
- * The scene as an SVG document. `nowMs` keeps the slow motions going across redraws: the
- * galaxy starts at the angle the clock says it has reached, and the day/night cycle and the
- * clouds at their phase, so a redraw never turns any of them back.
+ * The scene as an SVG document. The slow loops carry on across redraws: the galaxy starts at the
+ * angle its clock says it has reached, and the day/night cycle and the clouds at their phase, so a
+ * redraw never turns any of them back. Their clock is the scene's own (sceneTime): it stands still
+ * while a supernova plays. The session's effects (rovers, rockets, stars) run on `nowMs`.
  */
 export function sceneSvg(percent, nowMs, activity) {
+  const sceneMs = activity ? sceneTime(activity, nowMs) : nowMs
   // Whole art pixels, so the Earth stays on the scene's pixel grid.
   const y = Math.round(earthY(percent) / EARTH.pixel) * EARTH.pixel
-  const angle = Math.round((((nowMs / 1000) % GALAXY_TURN) / GALAXY_TURN) * 36000) / 100
+  const angle = Math.round((((sceneMs / 1000) % GALAXY_TURN) / GALAXY_TURN) * 36000) / 100
+  const rest = restState(sceneMs)
 
   const fx = activity ? fxParts(activity, nowMs) : { css: '', sky: '', earth: '', crew: '', rovers: '' }
   const fill = {
-    __EY__: String(Math.round(y)),
-    __GA__: String(angle),
-    __FXCSS__: nightCss(nowMs) + cloudCss(nowMs) + fx.css,
-    __SKYFX__: fx.sky,
-    __EARTHFX__: fx.earth,
-    __CREW__: fx.crew,
-    __ROVERS__: fx.rovers,
+    EY: String(Math.round(y)),
+    GA: String(angle),
+    FXCSS: nightCss(sceneMs) + cloudCss(sceneMs) + fx.css,
+    SKYFX: fx.sky,
+    EARTHFX: fx.earth,
+    CREW: fx.crew,
+    ROVERS: fx.rovers,
+    NT: rest.night,
+    DK: rest.dusk,
+    CL: String(rest.clouds),
   }
 
-  return TEMPLATE.replace(/__(EY|GA|FXCSS|SKYFX|EARTHFX|CREW|ROVERS)__/g, (token) => fill[token])
+  return TEMPLATE.replace(/__(EY|GA|FXCSS|SKYFX|EARTHFX|CREW|ROVERS|NT|DK|CL|L(\d+))__/g, (_, name, light) =>
+    light === undefined ? fill[name] : String(rest.lights[Number(light)] ?? 0),
+  )
 }

@@ -249,14 +249,22 @@ ALT = ("An astronaut and a small green alien sit side by side on a rock on the m
 
 GALAXY_TURN = 600  # seconds for one full turn of the galaxy (keep hooks/earth.js the same)
 
+# The four twinkling star groups: each one's period and how far into it a drawing starts, in seconds.
+TWINKLE = [(5, 0), (7, 2.3), (9, 5.1), (11, 7.7)]
+
+
+def twinkle_rest(period, lead):
+    """A group's opacity where its twinkle starts (1, down to .15 halfway, back to 1), on its
+    0.1 s steps: the plain markup holds this, so a still copy of the scene matches the moving one."""
+    k = math.floor(lead / period * period * 10 + 1e-9) / (period * 10)
+    return round(1 - 0.85 * k / 0.5 if k <= 0.5 else 0.15 + 0.85 * (k - 0.5) / 0.5, 2)
+
 CSS = (
     "<style>"
     # Every motion steps on a shared 0.1 s tick: smooth to the eye, at most ten repaints a second.
     # No @media rule but reduced motion, and no shape-rendering: either can freeze a desktop backdrop.
-    ".t1{animation:tw 5s steps(50) infinite}"
-    ".t2{animation:tw 7s steps(70) -2.3s infinite}"
-    ".t3{animation:tw 9s steps(90) -5.1s infinite}"
-    ".t4{animation:tw 11s steps(110) -7.7s infinite}"
+    + "".join(f".t{g}{{animation:tw {period}s steps({period * 10}){f' -{lead}s' if lead else ''} infinite}}"
+              for g, (period, lead) in enumerate(TWINKLE, 1)) +
     "@keyframes tw{0%,100%{opacity:1}50%{opacity:.15}}"
     f".spin{{animation:sp {GALAXY_TURN}s steps({GALAXY_TURN * 10}) infinite}}"
     "@keyframes sp{to{transform:rotate(360deg)}}"
@@ -304,7 +312,7 @@ def pixel_scene():
             cells[(cx, cy)] = "#6a7298"
     out.append(f'<g>{grid_paths(groups[0])}</g>')
     for g in range(1, 5):
-        out.append(f'<g class="t{g}">{grid_paths(groups[g])}</g>')
+        out.append(f'<g class="t{g}" opacity="{twinkle_rest(*TWINKLE[g - 1]):g}">{grid_paths(groups[g])}</g>')
 
     # galaxy: snapped squares in the disc's own plane
     gal, core = {}, {}
@@ -475,7 +483,7 @@ def earth_clouds():
         for cx in range(-R - 2 * period, R):
             if cloud_on(cx, cy):
                 cells[(cx, cy)] = "#e3e8f2" if cloud_on(cx, cy + 1) else "#aab3c8"
-    return f'<g class="cl" opacity=".9">{grid_paths(cells)}</g>'
+    return f'<g class="cl" opacity=".9" transform="translate(__CL__ 0)">{grid_paths(cells)}</g>'
 
 
 def earth_limb():
@@ -492,7 +500,9 @@ def earth_night():
     sphere's day/night line falls. So each strip is scaled to its own width and the hooks module
     moves them all with one shared animation (translateX and scaleX in 0..1 units). A wider,
     fainter set of strips beneath is the dusk. Both are clipped to the Earth's pixel outline. At
-    rest (reduced motion) the strips are empty: full daylight.
+    rest (reduced motion, or the still copy the app shows under a shader) every strip, light and
+    cloud holds where the drawing starts it: the hooks module fills in __NT__, __DK__, __L<n>__
+    and __CL__.
     """
     cells = earth_cells()
     reach = EARTH_R + 4  # a little past the disk, so the tilted strips cover every edge cell
@@ -507,7 +517,7 @@ def earth_night():
             # Each strip overlaps the next a little, so no hairline gap shows between them; the
             # layer fades as a whole, so the overlaps don't darken.
             out += (f'<g transform="translate({num(-w)} {num(y - 0.4)}) scale({num(2 * w)} 1)">'
-                    f'<rect width="1" height="{num(band + 0.8)}" class="{cls}" transform="scale(0 1)"/></g>')
+                    f'<rect width="1" height="{num(band + 0.8)}" class="{cls}" transform="__{cls.upper()}__"/></g>')
             y += band
         return out
 
@@ -526,7 +536,7 @@ def earth_night():
             w = math.sqrt(max(1e-6, reach * reach - py * py))
             u = round(min(1, max(0, (px + w) / (2 * w))), 4)
             color = "#ffd27a" if h < 0.07 else "#e8a850"
-            out += f'<rect x="{cx * P}" y="{cy * P}" width="{P}" height="{P}" fill="{color}" class="c{len(lights)}" opacity="0"/>'
+            out += f'<rect x="{cx * P}" y="{cy * P}" width="{P}" height="{P}" fill="{color}" class="c{len(lights)}" opacity="__L{len(lights)}__"/>'
             lights.append(u)
     EARTH_NIGHT["lights"] = lights
     return out

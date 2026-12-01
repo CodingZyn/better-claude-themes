@@ -31,7 +31,7 @@ const clamp01 = (k) => Math.min(1, Math.max(0, k))
 const smooth = (k) => k * k * (3 - 2 * k)
 
 export function emptyActivity() {
-  return { agents: [], rockets: [], stars: [], crew: 'idle', nova: null }
+  return { agents: [], rockets: [], stars: [], crew: 'idle', nova: null, paused: 0 }
 }
 
 // The supernova's timing, in seconds: the collapse, the longest the hole waits for compaction to
@@ -61,7 +61,24 @@ export function novaStart(act, now) {
   if (nova && (now - nova.start) / 1000 < novaTimes(nova).end) {
     return act
   }
-  return { ...act, nova: { start: now, done: null } }
+  return { ...withoutNova(act), nova: { start: now, done: null } }
+}
+
+// While a supernova plays, the app shows a still copy of the scene under the shader, so the
+// scene's slow loops (the galaxy's turn, day and night, the clouds) stand still with it. This is
+// their clock: it stops for the length of each supernova and carries on from there afterwards,
+// so nothing jumps when the shader comes or goes. Effects tied to the session (rovers, rockets,
+// shooting stars) keep the real clock.
+export function sceneTime(act, now) {
+  const nova = act.nova
+  const still = nova ? Math.min(Math.max(0, now - nova.start), novaTimes(nova).end * 1000) : 0
+
+  return now - (act.paused ?? 0) - still
+}
+
+// A supernova that is over leaves, and the time the scene stood still for it is kept.
+function withoutNova(act) {
+  return act.nova ? { ...act, nova: null, paused: (act.paused ?? 0) + novaTimes(act.nova).end * 1000 } : act
 }
 
 // Compaction finishes: the hole bursts, once the collapse is complete.
@@ -99,12 +116,13 @@ function isGone(agent, now) {
 }
 
 export function prune(act, now) {
+  const novaOver = Boolean(act.nova) && (now - act.nova.start) / 1000 >= novaTimes(act.nova).end
+
   return {
-    ...act,
+    ...(novaOver ? withoutNova(act) : act),
     agents: act.agents.filter((a) => !isGone(a, now)),
     rockets: act.rockets.filter((r) => now - r.at < (ROCKETS[r.kind]?.dur ?? 0) * 1000),
     stars: act.stars.filter((s) => now - s.at < STAR_DUR * 1000),
-    nova: act.nova && (now - act.nova.start) / 1000 < novaTimes(act.nova).end ? act.nova : null,
   }
 }
 
