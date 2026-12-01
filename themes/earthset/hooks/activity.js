@@ -438,10 +438,16 @@ function drawNova(act, now, out) {
     ['nw', '.sw', swirl, (v) => `transform:rotate(${r1(v)}deg)`],
   ]
 
+  // When the app swaps this drawing for the next, it can show this one for a moment still, with
+  // its animation stripped. So everything rests at the state it will be in when that next drawing
+  // comes: while compaction runs, the galaxy collapsed into the hole (the finish redraws then);
+  // after the burst, the supernova over (the cleanup redraws then).
+  const restAt = nova.done == null ? Math.max(t, C) : end
+
   for (const [name, sel, phases, css] of tracks) {
     const k = novaTrack(name, phases, t, until, css)
 
-    out.css += `${k.css}${sel}{${k.run}}`
+    out.css += `${k.css}${sel}{${css(phaseAt(phases, restAt))};${k.run}}`
   }
   // The hole, the flash and the shock ring sit on the galaxy's centre, over it and behind the Earth.
   const [gx, gy] = FX.galaxy
@@ -457,13 +463,12 @@ function drawNova(act, now, out) {
     }
     return phases
   }
-  // Each part rests at how it ends (gone), not how it starts: the animation overrides that while it
-  // plays, and a copy the app shows still, or with its animation stripped while it swaps one
-  // drawing for the next, can then only show the supernova over, never the hole or the ring.
+  // The hole, the ring and the flash rest the same way (see restAt above); the animation
+  // overrides the rest state while it plays.
   const draw = (name, opPhases, sizePhases, body) => {
     const phases = merged(opPhases, sizePhases)
     const k = novaTrack(name, phases, t, until, (v) => `opacity:${Math.round(v.o * 100) / 100};transform:scale(${r1(v.s * 100) / 100})`)
-    const rest = phaseAt(phases, end)
+    const rest = phaseAt(phases, restAt)
 
     out.css += k.css
     return `<g opacity="${Math.round(rest.o * 100) / 100}" transform="scale(${r1(rest.s * 100) / 100})" style="${k.run}">${body}</g>`

@@ -301,7 +301,7 @@ test('compacting the main conversation sets off the supernova; a subagent compac
   const svg = await drawn($)
 
   expect(svg).toContain('fill="#020208"')
-  expect(svg).toContain('.nv{animation:nv')
+  expect(svg).toMatch(/\.nv\{[^}]*animation:nv/)
 })
 
 test('/earthset nova plays a pretend compaction', async ($, on) => {
@@ -312,5 +312,5 @@ test('/earthset nova plays a pretend compaction', async ($, on) => {
   const reply: any = await $.command.run({ command: 'earthset', args: 'nova' } as any)
 
   expect(String(reply.text)).toContain('supernova')
-  expect(await drawn($)).toContain('.nv{animation:nv')
+  expect(await drawn($)).toMatch(/\.nv\{[^}]*animation:nv/)
 })

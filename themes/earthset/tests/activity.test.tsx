@@ -178,8 +178,8 @@ test('a compaction collapses the galaxy into a hole that waits, then it goes sup
   // Collapsing: the galaxy shrinks and swirls toward its centre.
   const collapsing = fxParts(started, T0 + 2000)
 
-  expect(collapsing.css).toContain('.nv{animation:nv')
-  expect(collapsing.css).toContain('.sw{animation:nw')
+  expect(collapsing.css).toMatch(/\.nv\{[^}]*animation:nv/)
+  expect(collapsing.css).toMatch(/\.sw\{[^}]*animation:nw/)
   // Still compacting a minute later: the dark hole waits, the galaxy shrunk away.
   const waiting = fxParts(started, T0 + 60_000)
 
@@ -242,19 +242,24 @@ test('the burst builds over seconds, not in a blink', () => {
   expect(peak[1]).toBeLessThanOrEqual(0.85)
 })
 
-test('every supernova part rests at its finished, invisible look', () => {
+test('each supernova drawing rests at the state the next drawing takes over in', () => {
   const started = novaStart(emptyActivity(), T0)
+  const rests = (sky: string) => [...sky.matchAll(/<g opacity="([0-9.]+)" transform="scale\(/g)].map((m) => Number(m[1]))
 
-  for (const act of [started, novaDone(started, T0 + 10_000)]) {
-    for (const t of [T0 + 3000, T0 + 10_000, T0 + 12_000]) {
-      const sky = fxParts(act, t).sky
+  // While compaction runs, the finish takes over with the galaxy collapsed into the hole:
+  // the galaxy rests shrunk away, the hole showing, the ring and the flash gone.
+  for (const t of [T0 + 1000, T0 + 30_000]) {
+    const fx = fxParts(started, t)
 
-      // The hole, the ring and the flash: each group's own opacity, before its animation, is 0.
-      for (const m of sky.matchAll(/<g opacity="([0-9.]+)" transform="scale\(/g)) {
-        expect(Number(m[1])).toBe(0)
-      }
-    }
+    expect(fx.css).toContain('.nv{transform:scale(0.03);')
+    expect(rests(fx.sky)).toEqual([1, 0, 0])
   }
+  // After the burst, the cleanup takes over with the supernova over: the galaxy rests at full
+  // size and everything else gone.
+  const burst = fxParts(novaDone(started, T0 + 10_000), T0 + 10_000)
+
+  expect(burst.css).toContain('.nv{transform:scale(1);')
+  expect(rests(burst.sky)).toEqual([0, 0, 0])
 })
 
 test('the swirl is one slow turn on the way in and one easing turn on the way out', () => {
