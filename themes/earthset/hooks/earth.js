@@ -1,3 +1,4 @@
+import { fxParts } from './activity.js'
 import { EARTH, TEMPLATE } from './scenes.js'
 
 /** Earth moves in 5 % steps, so the backdrop redraws only when the change shows. */
@@ -26,10 +27,13 @@ export function earthY(percent) {
  * across redraws: its delay is how far into the turn the clock already is,
  * on the 0.1 s tick every other motion in the scene shares.
  */
-export function sceneSvg(percent, nowMs) {
+export function sceneSvg(percent, nowMs, activity) {
   // Whole art pixels, so the Earth stays on the scene's pixel grid.
   const y = Math.round(earthY(percent) / EARTH.pixel) * EARTH.pixel
   const delay = -Math.floor(((nowMs / 1000) % GALAXY_TURN) * 10) / 10
 
-  return TEMPLATE.split('__EY__').join(String(Math.round(y))).split('__GD__').join(String(delay))
+  const fx = activity ? fxParts(activity, nowMs) : { css: '', sky: '', earth: '', crew: '', rovers: '' }
+  const fill = { __EY__: String(Math.round(y)), __GD__: String(delay), __FXCSS__: fx.css, __SKYFX__: fx.sky, __EARTHFX__: fx.earth, __CREW__: fx.crew, __ROVERS__: fx.rovers }
+
+  return TEMPLATE.replace(/__(EY|GD|FXCSS|SKYFX|EARTHFX|CREW|ROVERS)__/g, (token) => fill[token])
 }

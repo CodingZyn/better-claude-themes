@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { earthY, sceneSvg, snapPercent } from '../hooks/earth.js'
-import { EARTH } from '../hooks/scenes.js'
+import { EARTH, FX } from '../hooks/scenes.js'
 
 const BACKDROP = {
   plugin: 'earthset',
@@ -33,7 +33,24 @@ function engine(on: any, percent: { value: number | undefined }, themes: unknown
   }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('turn.complete', () => ({ text: '' }))
+  on('turn.start', (_: unknown, e: any) => ({ turnId: e.turnId }))
   on('command.run', () => ({ text: '' }))
+  on('agent.list', () => ({ value: agents }))
+  on('agent.spawn', () => ({ model: 'test-model', agentId: 'agent-1' }))
+  on('prompt.submit', (_: unknown, e: any) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {} }))
+  on('clock.after', () => ({ value: { cancel: () => {} } }))
+}
+
+// The subagents the engine lists, as each test sets them.
+let agents: { id: string; kind: string; taskStatus: string }[] = []
+
+async function drawn($: any): Promise<string> {
+  const ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
+  const svg: any = await ui.find({ type: 'Svg' })
+
+  await ui.unmount()
+  return String(svg?.props?.source)
 }
 
 function earthIn(svg: string): number {
@@ -148,4 +165,40 @@ test('the terminal and editors draw no backdrop', async ($, on) => {
     expect((await ui.find({ type: 'Svg' })) === undefined).toBe(true)
     await ui.unmount()
   }
+})
+
+test('a subagent gets a rover that drives off when its run ends', async ($, on) => {
+  agents = [{ id: 'agent-1', kind: 'local_agent', taskStatus: 'running' }]
+  engine(on, { value: 10 }, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await drawn($)).includes(FX.rover)).toBe(false)
+
+  await $.agent.spawn({ prompt: 'look around', description: 'Look around', subagentType: 'Explore' } as any)
+  const rolling = await drawn($)
+
+  expect(rolling.includes(FX.rover)).toBe(true)
+  expect(rolling).toContain('animation:rv0')
+
+  agents = []
+  await $.turn.complete({ answer: 'found it', durationMs: 10, isAborted: false, turnId: 't9', agentId: 'agent-1', reason: 'end_turn' } as any)
+  // Still on screen, now heading for the right edge with a white light.
+  const leaving = await drawn($)
+
+  expect(leaving).toContain(`${FX.track[3]}px`)
+  expect(leaving).toContain('#eef2ff')
+})
+
+test('a git commit launches a rocket, a message a shooting star, and work lights the helmet', async ($, on) => {
+  agents = []
+  engine(on, { value: 10 }, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m "add rovers"' } as any)
+  expect(await drawn($)).toContain(FX.commitRocket)
+
+  await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' }, args: '' } as any)
+  expect(await drawn($)).toContain('rotate(18)')
+
+  await $.turn.start({ turnId: 't1', text: 'go' } as any)
+  expect(await drawn($)).toContain('#bff0ff')
 })

@@ -1,0 +1,315 @@
+// Live session effects for Earthset, as plain functions of a state value and the clock:
+// - a rover for each subagent, at most three on screen; it creeps forward as the agent works,
+//   and drives off the right edge when the agent finishes, fails or goes away;
+// - a rocket leaving the Earth for each git commit (small, white and red) and push (long,
+//   silver-blue with a cool flame);
+// - a slow shooting star for each message you send;
+// - the crew: the astronaut's helmet light pulses while Claude works, and the alien turns to
+//   you and waves while Claude waits on your answer.
+// The hooks module keeps the state and calls these; every motion here is drawn by the scene's
+// own CSS from timestamps, so a redraw never restarts it, and every step lands on the 0.1 s tick.
+import { EARTH, FX } from './scenes.js'
+
+export const LIMITS = { lanes: 3, rockets: 3, stars: 3 }
+
+// Viewbox units per second: slow, so motion stays calm.
+const SPEED = { enter: 30, work: 20, exit: 34 }
+const ROCKETS = {
+  commit: { dur: 18, dist: 560, dir: [-0.33, -1] },
+  push: { dur: 22, dist: 700, dir: [0.12, -1] },
+}
+const STAR_DUR = 6
+
+const r1 = (n) => Math.round(n * 10) / 10
+const clamp01 = (k) => Math.min(1, Math.max(0, k))
+const smooth = (k) => k * k * (3 - 2 * k)
+
+export function emptyActivity() {
+  return { agents: [], rockets: [], stars: [], crew: 'idle' }
+}
+
+// ---------------------------------------------------------------- state changes
+
+function posAt(move, now) {
+  if (!move) {
+    return FX.track[0]
+  }
+  return move.from + (move.to - move.from) * smooth(clamp01((now - move.at) / (move.dur * 1000)))
+}
+
+function moveTo(agent, to, now, speed) {
+  const from = posAt(agent.move, now)
+  const dur = Math.max(4, r1(Math.abs(to - from) / speed))
+
+  return { ...agent, move: { from: r1(from), to: r1(to), at: now, dur } }
+}
+
+// Activity, not progress: no one knows how much an agent has left, so the rover eases toward
+// the far end with each tool call and only gets there by leaving when the agent is done.
+export function workX(calls) {
+  const [, start, end] = FX.track
+
+  return start + (end - start) * (1 - Math.exp(-calls / 10))
+}
+
+function freeLane(agents) {
+  for (let lane = 0; lane < LIMITS.lanes; lane++) {
+    if (!agents.some((a) => a.lane === lane && a.status === 'running')) {
+      return lane
+    }
+  }
+  return -1
+}
+
+function isGone(agent, now) {
+  return agent.status !== 'running' && (agent.lane < 0 || !agent.move || now >= agent.move.at + agent.move.dur * 1000)
+}
+
+export function prune(act, now) {
+  return {
+    ...act,
+    agents: act.agents.filter((a) => !isGone(a, now)),
+    rockets: act.rockets.filter((r) => now - r.at < (ROCKETS[r.kind]?.dur ?? 0) * 1000),
+    stars: act.stars.filter((s) => now - s.at < STAR_DUR * 1000),
+  }
+}
+
+export function spawnAgent(act, id, now) {
+  act = prune(act, now)
+  if (act.agents.some((a) => a.id === id)) {
+    return act
+  }
+  let agent = { id, lane: freeLane(act.agents), calls: 0, status: 'running', move: null }
+
+  if (agent.lane >= 0) {
+    agent = moveTo(agent, workX(0), now, SPEED.enter)
+  }
+  return { ...act, agents: [...act.agents, agent] }
+}
+
+export function agentToolCall(act, id, now) {
+  return {
+    ...act,
+    agents: act.agents.map((a) => {
+      if (a.id !== id || a.status !== 'running') {
+        return a
+      }
+      const next = { ...a, calls: a.calls + 1 }
+
+      return next.lane >= 0 ? moveTo(next, workX(next.calls), now, SPEED.work) : next
+    }),
+  }
+}
+
+export function agentEnded(act, id, now, failed = false) {
+  const ending = act.agents.find((a) => a.id === id && a.status === 'running')
+
+  if (!ending) {
+    return act
+  }
+  let agents = act.agents.map((a) => {
+    if (a !== ending) {
+      return a
+    }
+    const done = { ...a, status: failed ? 'failed' : 'done' }
+
+    return done.lane >= 0 ? moveTo(done, FX.track[3], now, SPEED.exit) : done
+  })
+  // The freed lane goes to the agent that has waited longest.
+  if (ending.lane >= 0) {
+    const waiting = agents.find((a) => a.lane < 0 && a.status === 'running')
+
+    if (waiting) {
+      agents = agents.map((a) => (a === waiting ? moveTo({ ...a, lane: ending.lane }, workX(a.calls), now, SPEED.enter) : a))
+    }
+  }
+  return prune({ ...act, agents }, now)
+}
+
+// Agents the session no longer lists, or lists as finished, leave too.
+export function reconcile(act, live, now) {
+  let next = act
+
+  for (const a of act.agents) {
+    if (a.status !== 'running') {
+      continue
+    }
+    const info = live.find((l) => l.id === a.id)
+
+    if (!info || info.taskStatus === 'completed') {
+      next = agentEnded(next, a.id, now)
+    } else if (info.taskStatus === 'failed' || info.taskStatus === 'killed') {
+      next = agentEnded(next, a.id, now, true)
+    }
+  }
+  return prune(next, now)
+}
+
+export function addRocket(act, kind, now) {
+  act = prune(act, now)
+  return { ...act, rockets: [...act.rockets, { kind, at: now }].slice(-LIMITS.rockets) }
+}
+
+export function addStar(act, now) {
+  act = prune(act, now)
+  return { ...act, stars: [...act.stars, { at: now, seed: Math.floor(now / 100) % 9973 }].slice(-LIMITS.stars) }
+}
+
+export function setCrew(act, crew) {
+  return act.crew === crew ? act : { ...act, crew }
+}
+
+// Which git command a shell command runs, if any: a commit, a push, or both.
+export function gitLaunches(command) {
+  const kinds = []
+  const git = String(command ?? '')
+
+  if (/\bgit\b(?:\s+-[cC]\s+\S+)*\s+commit\b/.test(git)) {
+    kinds.push('commit')
+  }
+  if (/\bgit\b(?:\s+-[cC]\s+\S+)*\s+push\b/.test(git)) {
+    kinds.push('push')
+  }
+  return kinds
+}
+
+// ---------------------------------------------------------------- drawing
+
+// A looping animation's delay from the clock, so a redraw carries on where it was.
+const loopDelay = (period, now) => -r1((now / 1000) % period)
+
+// Keyframes sampled from fn(k) for k in 0..1, each segment stepping on the 0.1 s tick.
+function sampled(name, dur, samples, fn) {
+  const frames = Array.from({ length: samples + 1 }, (_, j) => `${r1((j / samples) * 100)}%{${fn(j / samples)}}`).join('')
+
+  return { css: `@keyframes ${name}{${frames}}`, steps: Math.max(1, Math.round(dur / samples / 0.1)) }
+}
+
+function drawRovers(act, now, out) {
+  const [lx, ly] = FX.roverLight
+  let i = 0
+
+  // Lower lanes are nearer, so they draw last, in front.
+  for (const a of [...act.agents].sort((p, q) => p.lane - q.lane)) {
+    if (a.lane < 0 || !a.move || isGone(a, now)) {
+      continue
+    }
+    const y = FX.lanes[a.lane]
+    const m = a.move
+    const elapsed = (now - m.at) / 1000
+    let style = ''
+
+    if (elapsed < m.dur) {
+      const name = `rv${i++}`
+      const k = sampled(name, m.dur, 8, (t) => `transform:translate(${r1(m.from + (m.to - m.from) * smooth(t))}px,${y}px)`)
+
+      out.css += k.css
+      style = ` style="animation:${name} ${m.dur}s steps(${k.steps}) -${r1(elapsed)}s 1 forwards"`
+    }
+    const light = a.status === 'failed' ? '#ff5a5a' : a.status === 'done' ? '#eef2ff' : '#7dff9a'
+    const blink = a.status === 'done' ? '' : ' class="lp"'
+
+    out.rovers += `<g transform="translate(${r1(posAt(m, now))} ${y})"${style}>${FX.rover}<rect x="${lx}" y="${ly}" width="5" height="5" fill="${light}"${blink}/></g>`
+  }
+  // Agents waiting for a free lane: the lander's beacon glows amber.
+  if (act.agents.some((a) => a.lane < 0 && a.status === 'running')) {
+    const [bx, by] = FX.landerBeacon
+
+    out.rovers += `<rect x="${bx}" y="${by}" width="5" height="5" fill="#ffb84a" class="lp"/><rect x="${bx - 5}" y="${by - 5}" width="15" height="15" fill="#ffb84a" opacity=".25" class="lp"/>`
+  }
+}
+
+function drawRockets(act, now, out) {
+  let i = 0
+
+  for (const r of act.rockets) {
+    const spec = ROCKETS[r.kind]
+    const elapsed = (now - r.at) / 1000
+
+    if (!spec || elapsed < 0 || elapsed >= spec.dur) {
+      continue
+    }
+    const len = Math.hypot(spec.dir[0], spec.dir[1])
+    const [dx, dy] = [spec.dir[0] / len, spec.dir[1] / len]
+    const angle = r1((Math.atan2(dx, -dy) * 180) / Math.PI)
+    const [w, h] = r.kind === 'push' ? FX.pushSize : FX.commitSize
+    const startY = -EARTH.r - 6
+    const at = (t) => {
+      const d = spec.dist * t * t
+      const o = t < 0.08 ? t / 0.08 : t > 0.82 ? (1 - t) / 0.18 : 1
+
+      return { x: r1(dx * d), y: r1(startY + dy * d), o: r1(o * 100) / 100 }
+    }
+    const name = `rk${i++}`
+    const k = sampled(name, spec.dur, 12, (t) => { const p = at(t); return `transform:translate(${p.x}px,${p.y}px) rotate(${angle}deg);opacity:${p.o}` })
+    const now0 = at(elapsed / spec.dur)
+    const flame = r.kind === 'push' ? FX.pushFlame : FX.commitFlame
+    const trail = r.kind === 'push'
+      ? [0.45, 0.28, 0.14].map((o, j) => `<rect x="${w / 2 - 5}" y="${h + 25 + j * 14}" width="10" height="10" fill="#6ae6ff" opacity="${o}"/>`).join('')
+      : ''
+
+    out.css += k.css
+    out.earth += `<g transform="translate(${now0.x} ${now0.y}) rotate(${angle})" opacity="${now0.o}" style="animation:${name} ${spec.dur}s steps(${k.steps}) -${r1(elapsed)}s 1 forwards">` +
+      `<g transform="translate(${-w / 2} ${-h / 2})">${FX[r.kind === 'push' ? 'pushRocket' : 'commitRocket']}<g transform="translate(0 ${h})" class="fl">${flame}</g>${trail}</g></g>`
+  }
+}
+
+function drawStars(act, now, out) {
+  let i = 0
+
+  for (const s of act.stars) {
+    const elapsed = (now - s.at) / 1000
+
+    if (elapsed < 0 || elapsed >= STAR_DUR) {
+      continue
+    }
+    const x0 = 220 + ((s.seed * 37) % 780)
+    const y0 = 50 + ((s.seed * 53) % 150)
+    const at = (t) => {
+      const k = smooth(t)
+      const o = t < 0.12 ? t / 0.12 : t > 0.6 ? (1 - t) / 0.4 : 1
+
+      return { x: r1(x0 + 440 * k), y: r1(y0 + 140 * k), o: r1(o * 100) / 100 }
+    }
+    const name = `ss${i++}`
+    const k = sampled(name, STAR_DUR, 10, (t) => { const p = at(t); return `transform:translate(${p.x}px,${p.y}px) rotate(18deg);opacity:${p.o}` })
+    const p0 = at(elapsed / STAR_DUR)
+    const tail = [0.6, 0.42, 0.28, 0.16, 0.08].map((o, j) => `<rect x="${-10 - j * 9}" y="0" width="9" height="4" fill="#dfe8ff" opacity="${o}"/>`).join('')
+
+    out.css += k.css
+    out.sky += `<g transform="translate(${p0.x} ${p0.y}) rotate(18)" opacity="${p0.o}" style="animation:${name} ${STAR_DUR}s steps(${k.steps}) -${r1(elapsed)}s 1 forwards"><rect x="-1" y="-1" width="6" height="6" fill="#ffffff"/>${tail}</g>`
+  }
+}
+
+function drawCrew(act, now, out) {
+  if (act.crew === 'working') {
+    const [x, y] = FX.astroLight
+
+    out.crew += `<rect x="${x - 5}" y="${y - 5}" width="15" height="15" fill="#9fe8ff" opacity=".22" class="lp"/><rect x="${x}" y="${y}" width="5" height="5" fill="#bff0ff" class="lp"/>`
+  }
+  if (act.crew === 'waiting') {
+    const [ax, ay] = FX.alienAt
+    const [sx, sy] = FX.alienShoulder
+
+    out.css += '.alien{display:none}'
+    out.crew += `<g transform="translate(${ax} ${ay})">${FX.alienFront}<g transform="translate(${sx} ${sy})"><g class="wv"><g transform="translate(0 -20)">${FX.alienArm}</g></g></g></g>`
+  }
+}
+
+// The effects for one drawing: CSS and SVG fragments for the scene's tokens.
+export function fxParts(act, now) {
+  const out = { css: '', sky: '', earth: '', crew: '', rovers: '' }
+
+  drawStars(act, now, out)
+  drawRockets(act, now, out)
+  drawCrew(act, now, out)
+  drawRovers(act, now, out)
+  // Looping motions take their phase from the clock: a redraw never makes every star flash at once.
+  out.css +=
+    `.t1{animation-delay:${r1(loopDelay(5, now))}s}.t2{animation-delay:${r1(loopDelay(7, now))}s}` +
+    `.t3{animation-delay:${r1(loopDelay(9, now))}s}.t4{animation-delay:${r1(loopDelay(11, now))}s}` +
+    `.lp{animation:lp 2.4s steps(24) ${loopDelay(2.4, now)}s infinite}@keyframes lp{0%,100%{opacity:1}50%{opacity:.3}}` +
+    `.fl{animation:fl 1.2s steps(12) ${loopDelay(1.2, now)}s infinite}@keyframes fl{0%,100%{opacity:1}50%{opacity:.55}}` +
+    `.wv{animation:wv 3.2s steps(32) ${loopDelay(3.2, now)}s infinite}@keyframes wv{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(22deg)}}`
+  return out
+}

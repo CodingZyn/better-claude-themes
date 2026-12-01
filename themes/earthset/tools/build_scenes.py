@@ -38,6 +38,7 @@ GAL_TILT, GAL_SQUASH = -18, 0.58
 ASTRO_X, ASTRO_BASE = 390, 838
 FLAG_X, FLAG_BASE = 610, 822
 LANDER_X, LANDER_BASE = 1430, 912
+ALIEN_X = ASTRO_X - 80
 
 # A dark veil over the whole scene keeps white text easy to read.
 VEIL = '<rect width="1600" height="1000" fill="#03040b" opacity=".32"/>'
@@ -279,7 +280,7 @@ EARTH_OPEN = f'<g class="ew"><g transform="translate({EARTH_X} __EY__)">'
 # ---------------------------------------------------------------- pixel style
 
 def pixel_scene():
-    out = [HEAD, "<defs>", SKY_DEFS, GCORE_DEF, "</defs>", CSS,
+    out = [HEAD, "<defs>", SKY_DEFS, GCORE_DEF, "</defs>", CSS.replace("</style>", "__FXCSS__</style>"),
            f'<rect width="{W}" height="{H}" fill="url(#sky)"/>']
 
     # stars, by twinkle group
@@ -312,7 +313,10 @@ def pixel_scene():
                + f'<g opacity=".35">{grid_paths(core)}</g>' + grid_paths(gal) + "</g></g>")
 
     # earth
-    out.append(EARTH_OPEN + '<g>' + pixel_earth() + "</g></g></g>")
+    out.append("__SKYFX__")
+    # Rockets launch inside the Earth's own group, so they leave from wherever the Earth sits
+    # and the ridge hides them while the Earth is low.
+    out.append(EARTH_OPEN + '<g>' + pixel_earth() + "</g>__EARTHFX__</g></g>")
 
     # ground
     out.append('<g>')
@@ -350,14 +354,20 @@ def pixel_scene():
         crew[(int(fx // P), int(fy // P))] = "#26283a"
         crew[(int(fx // P) + 1, int(fy // P))] = "#26283a"
     sprite(ROCK, ROCK_PAL, ASTRO_X - 90, ASTRO_BASE + 15, crew)
-    sprite(ALIEN, ALIEN_PAL, ASTRO_X - 80, ASTRO_BASE, crew)
+    out.append(grid_paths(crew))
+    # The alien seen from behind; the hooks module hides it while Claude waits on you,
+    # and draws it turned toward you, waving, instead.
+    alien = {}
+    sprite(ALIEN, ALIEN_PAL, ALIEN_X, ASTRO_BASE, alien)
+    out.append(f'<g class="alien">{grid_paths(alien)}</g>')
+    crew = {}
     sprite(ASTRONAUT, ASTRO_PAL, ASTRO_X, ASTRO_BASE, crew)
     sprite(FLAG, FLAG_PAL, FLAG_X, FLAG_BASE, crew)
-    out.append(f'<g class="cw">{grid_paths(crew)}</g>')
+    out.append(grid_paths(crew))
     lander = {}
     sprite(LANDER, LANDER_PAL, LANDER_X, LANDER_BASE, lander)
-    out.append(f'<g class="lw">{grid_paths(lander)}</g>')
-    out.append("</g>" + VEIL + "</svg>")
+    out.append(grid_paths(lander))
+    out.append("__CREW__</g>__ROVERS__" + VEIL + "</svg>")
     return "".join(out)
 
 
@@ -518,6 +528,113 @@ LANDER = [
 ]
 
 
+# ---------------------------------------------------------------- live effects
+
+def sprite_svg(lines, palette):
+    grid = {}
+    for r, line in enumerate(lines):
+        for c, ch in enumerate(line):
+            if ch in palette:
+                grid[(c, r)] = palette[ch]
+    return grid_paths(grid)
+
+
+# A small rover, side on, facing right; its status light sits above the mast (ROVER_LIGHT).
+ROVER_PAL = {"k": "#24263a", "W": "#e4e7f0", "w": "#a8adbf", "b": "#3d5fb8", "B": "#6f8fe0",
+             "L": "#9a9fb4", "d": "#2c2f40", "p": "#a9adc0", "o": "#d07a3a"}
+ROVER = [
+    "................",
+    ".......p........",
+    ".......p........",
+    "...bBbbBbbBbb...",
+    "...kkkkkkkkkk...",
+    "..kWWWWWWWWWok..",
+    "..kwwwwwwwwwWk..",
+    ".kkkkkkkkkkkkkk.",
+    ".LdL..LdL..LdL..",
+    ".dLd..dLd..dLd..",
+]
+
+# Commits: a small white rocket with red fins and an orange flame.
+COMMIT_PAL = {"k": "#24263a", "W": "#eceef3", "w": "#b9bccb", "r": "#c0283c", "b": "#3c5aa8"}
+COMMIT_ROCKET = [
+    "..kk..",
+    ".kWWk.",
+    ".WWWw.",
+    ".WbWw.",
+    ".WWWw.",
+    ".WrWw.",
+    "rWWWwr",
+    "r.kk.r",
+]
+COMMIT_FLAME = {"o": "#ff9a3a", "y": "#ffe27a"}, ["..yo..", "..oo..", "...o.."]
+
+# Pushes: a longer silver-blue rocket with cyan stripes, blue fins and a cool blue flame.
+PUSH_PAL = {"k": "#24263a", "S": "#d4dcef", "s": "#8e9ab8", "c": "#3ad6ff", "B": "#2f4fb0", "g": "#1b2a4a"}
+PUSH_ROCKET = [
+    "...kk...",
+    "..kSSk..",
+    "..SSSs..",
+    "..ScSs..",
+    "..SSSs..",
+    "..SgSs..",
+    "..SSSs..",
+    "..ScSs..",
+    ".BSSSsB.",
+    "BBSSSsBB",
+    "B..kk..B",
+]
+PUSH_FLAME = {"c": "#6ae6ff", "w": "#e8fbff", "b": "#2f7fe0"}, ["...wc...", "...cc...", "...cb...", "....b..."]
+
+# The alien turned toward you, two big eyes showing; its right arm waves (ALIEN_ARM).
+ALIEN_FRONT = [
+    "....a.......a...",
+    "....h.......h...",
+    ".....h.....h....",
+    "....kkkkkkkkk...",
+    "..kkhggggggGGkk.",
+    ".khggggggggGGGGk",
+    ".khgeeeggggeeeGk",
+    "khgeeeeggGeeeeGk",
+    "khgEeeegggEeeeGk",
+    "khhgeeggggGeeGGk",
+    ".khhgggggggGGGGk",
+    ".kkhhgggggggGGk.",
+    "...kkhhgggGGkk..",
+    ".....kkhgGkk....",
+    ".....khggGk.....",
+    "...khhhggGGk....",
+    "..khhgggggGGk...",
+    "..khggggggGGk...",
+    "..khhgggggGGGk..",
+    "...kkhhggGGGGk..",
+    "....kkkkkkkkk...",
+]
+ALIEN_ARM = ["...GG", "..GGg", ".Gg..", "Gg..."]
+
+
+def fx_data():
+    return {
+        "rover": sprite_svg(ROVER, ROVER_PAL),
+        "roverLight": [7 * P, 0],
+        "roverSize": [16 * P, 10 * P],
+        "lanes": [848, 874, 900],
+        "track": [-90, 130, 1130, 1720],
+        "commitRocket": sprite_svg(COMMIT_ROCKET, COMMIT_PAL),
+        "commitFlame": sprite_svg(COMMIT_FLAME[1], COMMIT_FLAME[0]),
+        "commitSize": [6 * P, 8 * P],
+        "pushRocket": sprite_svg(PUSH_ROCKET, PUSH_PAL),
+        "pushFlame": sprite_svg(PUSH_FLAME[1], PUSH_FLAME[0]),
+        "pushSize": [8 * P, 11 * P],
+        "alienFront": sprite_svg(ALIEN_FRONT, ALIEN_PAL),
+        "alienArm": sprite_svg(ALIEN_ARM, ALIEN_PAL),
+        "alienAt": [ALIEN_X // P * P, (ASTRO_BASE // P - len(ALIEN)) * P],
+        "alienShoulder": [14 * P, 15 * P],
+        "landerBeacon": [LANDER_X + 10 * P, (LANDER_BASE // P - len(LANDER)) * P - P],
+        "astroLight": [ASTRO_X + 11 * P, (ASTRO_BASE // P - len(ASTRONAUT)) * P + 2 * P],
+    }
+
+
 # ---------------------------------------------------------------- output
 
 def main():
@@ -533,7 +650,8 @@ def main():
     js = ("// Generated by tools/build_scenes.py. Edit that file and run it again; do not edit this one.\n"
           f"export const EARTH = {json.dumps(earth)}\n"
           f"export const ALT = {json.dumps(ALT)}\n"
-          f"export const TEMPLATE = {json.dumps(svg)}\n")
+          f"export const TEMPLATE = {json.dumps(svg)}\n"
+          f"export const FX = {json.dumps(fx_data())}\n")
     (ROOT / "hooks" / "scenes.js").write_text(js)
     print(f"earth: {earth}", file=sys.stderr)
 
@@ -542,7 +660,10 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         for pct in (0, 35, 70, 85, 100):
             y = snap(earth_y(pct))
-            (out / f"pixel-{pct}.svg").write_text(svg.replace("__EY__", num(y)).replace("__GD__", "-1800"))
+            blank = svg
+            for token in ("__FXCSS__", "__SKYFX__", "__EARTHFX__", "__CREW__", "__ROVERS__"):
+                blank = blank.replace(token, "")
+            (out / f"pixel-{pct}.svg").write_text(blank.replace("__EY__", num(y)).replace("__GD__", "-1800"))
         print(f"previews in {out}", file=sys.stderr)
 
 

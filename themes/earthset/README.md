@@ -24,6 +24,21 @@ It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.se
 - The figure is the one the status line uses (`$.session.usage().context.percent`).
 - After `/compact` or `/clear` the figure is unknown until the next reply. Earth then rises to match it.
 
+## What the scene shows of your session
+
+| What happens | What you see |
+| --- | --- |
+| A subagent starts | A rover rolls in from the left. At most three are on screen; more wait in the lander, whose beacon glows amber. |
+| The subagent works | Its rover creeps forward with each tool call it makes, easing toward the far side. This shows activity, not progress: nothing in Claude Code knows how much work an agent has left. |
+| The subagent finishes, fails or goes away | Its rover drives off the right edge and is gone. Its light turns white when done, red when it failed or was stopped. A waiting rover takes its lane. |
+| A git commit works | A small white rocket with red fins leaves the Earth. |
+| A git push works | A longer silver-blue rocket with a cool blue flame and a trail leaves the Earth. |
+| You send a message | A slow shooting star crosses the sky. |
+| Claude is working | The astronaut's helmet light pulses gently. |
+| Claude asks you a question | The alien turns to you and waves until you answer. |
+
+Every effect glides slowly in small steps on a 0.1-second tick. A subagent's tool calls are batched into one redraw every 4 seconds, so a busy agent never keeps the backdrop redrawing. All looping motion takes its timing from the clock, so a redraw doesn't restart the twinkle or the galaxy's turn.
+
 ## Motion
 
 - **Stars:** most stars fade down and back up, in four groups of 5, 7, 9 and 11 seconds.
@@ -69,10 +84,11 @@ To try changes from a local copy, start a session with `claude --plugin-dir <pat
 | `hooks/hooks.json` | Names the hooks module |
 | `hooks/register.tsx` | The mod: theme, Earth tracking, `/earthset` command, Backdrop drawing |
 | `hooks/earth.js` | Maps a percentage to the Earth's position and fills the SVG template |
+| `hooks/activity.js` | The session effects: rovers, rockets, shooting stars and the crew, as plain functions |
 | `hooks/scenes.js` | Generated. The scene's SVG template |
 | `hooks/make-colors.js` | The app's color helper, copied unchanged from the mod authoring kit |
-| `types/index.d.ts` | The session values the mod keeps (`live`, `pinned`) |
-| `tests/earthset.test.tsx` | Tests, run with `claude plugin test <folder>` |
+| `types/index.d.ts` | The session values the mod keeps (`live`, `pinned`, `activity`) |
+| `tests/earthset.test.tsx`, `tests/activity.test.tsx` | Tests, run with `claude plugin test <folder>` |
 | `tools/build_scenes.py` | Draws the scene. Run `python3 tools/build_scenes.py` after editing it, or add `--preview <dir>` for preview SVGs at 0, 35, 70, 85 and 100 % |
 
 ## Credits

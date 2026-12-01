@@ -1,6 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
+import type { EarthsetActivity } from '../types'
+import { addRocket, addStar, agentEnded, agentToolCall, emptyActivity, gitLaunches, reconcile, setCrew, spawnAgent } from './activity.js'
 import { sceneSvg, snapPercent } from './earth.js'
 import { makeColors } from './make-colors.js'
 import { ALT } from './scenes.js'
@@ -10,6 +12,8 @@ const SCENE_NAME = 'earthset'
 // Session values: they survive a reload of this code, and a write redraws the backdrop.
 const live = atom({ plugin: 'earthset', key: 'live' } as const, 0)
 const pinned = atom({ plugin: 'earthset', key: 'pinned' } as const, -1)
+// What the scene shows of the session: rovers, rockets, shooting stars and the crew.
+const activity = atom({ plugin: 'earthset', key: 'activity' } as const, emptyActivity(), { shape: 'activity-1' })
 
 // Deep navy with a violet lean, dark only, so text stays clear over the night sky.
 // The app draws the scene across the whole window but paints its side panels solid with
@@ -68,6 +72,49 @@ async function refresh($: EngineInterface): Promise<void> {
   }
 }
 
+// Activity changes. Rare ones (an agent starting or ending, a rocket, a star, the crew) redraw
+// at once. A subagent's tool calls are batched into one redraw every few seconds, so a busy
+// agent never keeps the backdrop redrawing.
+const BATCH_MS = 4000
+let draft: EarthsetActivity | undefined
+let flushTimer: { cancel: () => void } | undefined
+
+async function flush($: EngineInterface): Promise<void> {
+  if (flushTimer) {
+    flushTimer.cancel()
+    flushTimer = undefined
+  }
+  const value = draft
+
+  if (value) {
+    await update($, activity, () => value)
+  }
+}
+
+async function changeActivity(
+  $: EngineInterface,
+  change: (act: EarthsetActivity, now: number) => EarthsetActivity,
+  batch = false,
+): Promise<void> {
+  const now = await $.clock.now()
+
+  draft = change(draft ?? (await read($, activity)), now)
+  if (!batch) {
+    await flush($)
+  } else if (!flushTimer) {
+    flushTimer = $.clock.after(BATCH_MS, () => {
+      flushTimer = undefined
+      void flush($)
+    })
+  }
+}
+
+type LiveAgent = { id: string; kind: string; taskStatus: string }
+
+async function liveAgents($: EngineInterface): Promise<LiveAgent[]> {
+  return (await $.agent.list()).map((a) => ({ id: a.id, kind: a.kind, taskStatus: a.taskStatus }))
+}
+
 async function summary($: EngineInterface): Promise<string> {
   const pin = await read($, pinned)
   const where = pin >= 0 ? `pinned at ${pin}% (run /earthset live to follow the context window)` : `following the context window, now about ${await read($, live)}%`
@@ -90,12 +137,82 @@ export const register: Register = on => {
     // An earlier version kept a style choice here; there is one style now.
     await $.store.delete('style')
     await refresh($)
+    // A reload starts the module over: rovers whose agents are gone leave, and nobody is busy yet.
+    draft = undefined
+    const live = await liveAgents($)
+
+    await changeActivity($, (act, now) => reconcile(setCrew(act, 'idle'), live, now))
 
     if (await isOn($)) {
       await applyLook($)
     }
 
     return next(e)
+  })
+
+  // A subagent starts: its rover rolls in, or waits for a free lane.
+  on('agent.spawn', async ($, e, next) => {
+    const result = await next(e)
+    const id = 'agentId' in result ? result.agentId : undefined
+
+    if (typeof id === 'string') {
+      await changeActivity($, (act, now) => spawnAgent(act, id, now))
+    }
+
+    return result
+  })
+
+  // Claude starts working on a request: the astronaut's helmet light comes on.
+  on('turn.start', async ($, e, next) => {
+    const result = await next(e)
+
+    if (e.agentId === undefined) {
+      await changeActivity($, (act) => setCrew(act, 'working'))
+    }
+
+    return result
+  })
+
+  // You send a message: a slow shooting star crosses the sky.
+  on('prompt.submit', async ($, e, next) => {
+    const result = await next(e)
+    const kind = e.origin.kind
+
+    if (e.isMeta !== true && e.command === undefined && (kind === 'composer' || kind === 'bridge' || kind === 'sdk')) {
+      await changeActivity($, (act, now) => addStar(act, now))
+    }
+
+    return result
+  })
+
+  on('tool.call', async ($, e, next) => {
+    // Claude asks you something: the alien turns to you and waves until you answer.
+    const asks = e.tool === 'AskUserQuestion' && e.agentId === undefined
+
+    if (asks) {
+      await changeActivity($, (act) => setCrew(act, 'waiting'))
+    }
+    const result = await next(e)
+
+    if (asks) {
+      await changeActivity($, (act) => setCrew(act, 'working'))
+    }
+    // A subagent's tool call moves its rover a little further.
+    const agentId = e.agentId
+
+    if (agentId !== undefined) {
+      await changeActivity($, (act, now) => agentToolCall(act, agentId, now), true)
+    }
+    // A git commit or push that worked: a rocket leaves the Earth.
+    if (e.tool === 'Bash' && result.isError !== true && !('deny' in result && result.deny)) {
+      const kinds = gitLaunches(e.command)
+
+      if (kinds.length > 0) {
+        await changeActivity($, (act, now) => kinds.reduce((a, kind) => addRocket(a, kind, now), act))
+      }
+    }
+
+    return result
   })
 
   // A client that joins late gets the theme too.
@@ -109,12 +226,24 @@ export const register: Register = on => {
     return result
   })
 
-  // After each request on the main loop (never a subagent's), move Earth if the window changed.
+  // After each request on the main loop, move Earth if the window changed, and the crew rests.
+  // A subagent's run ending sends its rover off the edge.
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
+    const live = await liveAgents($)
+    const agentId = e.agentId
 
-    if (e.agentId === undefined) {
+    if (agentId === undefined) {
       await refresh($)
+      await changeActivity($, (act, now) => reconcile(setCrew(act, 'idle'), live, now))
+    } else {
+      const info = live.find((a) => a.id === agentId)
+      const ended = !info || info.kind === 'local_agent' || info.taskStatus !== 'running'
+      const failed = e.isAborted || info?.taskStatus === 'failed' || info?.taskStatus === 'killed'
+
+      if (ended) {
+        await changeActivity($, (act, now) => agentEnded(act, agentId, now, failed))
+      }
     }
 
     return result
@@ -164,7 +293,7 @@ export const register: Register = on => {
     const { Svg } = $.ui.resolve(e)
     const pin = await read($, pinned)
     const percent = pin >= 0 ? pin : await read($, live)
-    const source = sceneSvg(percent, await $.clock.now())
+    const source = sceneSvg(percent, await $.clock.now(), await read($, activity))
 
     return <Svg source={source} alt={ALT} />
   })

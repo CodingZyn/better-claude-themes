@@ -13,5 +13,32 @@ export declare const EARTH: {
 }
 /** What the scene shows, for a reader that cannot see it. */
 export declare const ALT: string
-/** The SVG template; `__EY__` is the Earth's centre height and `__GD__` the galaxy's delay in seconds. */
+/**
+ * The SVG template; `__EY__` is the Earth's centre height and `__GD__` the galaxy's delay in
+ * seconds. `__FXCSS__`, `__SKYFX__`, `__EARTHFX__`, `__CREW__` and `__ROVERS__` take the
+ * session's live effects (hooks/activity.js).
+ */
 export declare const TEMPLATE: string
+type Point = [number, number]
+/** Sprites and places for the live effects, each sprite drawn at its own origin. */
+export declare const FX: {
+  rover: string
+  roverLight: Point
+  roverSize: Point
+  /** Each rover lane's top, in viewBox units. */
+  lanes: number[]
+  /** Off-screen left, where work starts, where work eases toward, off-screen right. */
+  track: [number, number, number, number]
+  commitRocket: string
+  commitFlame: string
+  commitSize: Point
+  pushRocket: string
+  pushFlame: string
+  pushSize: Point
+  alienFront: string
+  alienArm: string
+  alienAt: Point
+  alienShoulder: Point
+  landerBeacon: Point
+  astroLight: Point
+}
