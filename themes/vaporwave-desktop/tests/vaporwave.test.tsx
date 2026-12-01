@@ -29,6 +29,7 @@ function engine(on: any, percent: { value: number | undefined }, themes: unknown
     value: { startedAt: 0, context: { tokens: 1, window: 200000, percent: percent.value }, rateLimits: {}, cost: {} },
   }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('classic.SessionStart', () => ({}))
   on('turn.complete', () => ({ text: '' }))
   on('command.run', () => ({ text: '' }))
 }
@@ -120,4 +121,15 @@ test('Notepad types one character at a time, with no timing inside its keyframes
   expect(svg).toContain('animation:ty0 64s steps(1,end) infinite')
   // A timing function inside keyframes stops Chrome playing the animation.
   expect(svg.includes('animation-timing-function')).toBe(false)
+})
+
+test('after /clear, /resume or /branch the theme is set again', async ($, on) => {
+  const themes: unknown[] = []
+
+  engine(on, { value: 40 }, themes)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.classic.SessionStart({ source: 'resume' } as any)
+  expect(themes.length).toBe(2)
+  await $.classic.SessionStart({ source: 'startup' } as any)
+  expect(themes.length).toBe(2)
 })

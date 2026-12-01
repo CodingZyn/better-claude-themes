@@ -32,6 +32,7 @@ function engine(on: any, percent: { value: number | undefined }, themes: unknown
     value: { startedAt: 0, context: { tokens: 1, window: 200000, percent: percent.value }, rateLimits: {}, cost: {} },
   }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('classic.SessionStart', () => ({}))
   on('turn.complete', () => ({ text: '' }))
   on('turn.start', (_: unknown, e: any) => ({ turnId: e.turnId }))
   on('command.run', () => ({ text: '' }))
@@ -313,4 +314,41 @@ test('/earthset nova plays a pretend compaction', async ($, on) => {
 
   expect(String(reply.text)).toContain('supernova')
   expect(await drawn($)).toMatch(/\.nv\{[^}]*animation:nv/)
+})
+
+test('after /clear, /resume or /branch the theme is set again and Earth follows the new context', async ($, on) => {
+  agents = []
+  const percent = { value: 80 as number | undefined }
+  const themes: unknown[] = []
+
+  engine(on, percent, themes)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(themes.length).toBe(1)
+
+  percent.value = 5
+  await $.classic.SessionStart({ source: 'clear' } as any)
+  expect(themes.length).toBe(2)
+  expect(earthIn(await drawn($))).toBe(Math.round(earthY(5) / EARTH.pixel) * EARTH.pixel)
+
+  // Startup and compaction don't reset anything, so they set nothing again.
+  await $.classic.SessionStart({ source: 'compact' } as any)
+  expect(themes.length).toBe(2)
+})
+
+test('a resumed subagent comes back as the same agent, with one rover', async ($, on) => {
+  agents = [{ id: 'agent-1', kind: 'local_agent', taskStatus: 'running' }]
+  engine(on, { value: 10 }, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.agent.spawn({ prompt: 'look', description: 'Look', subagentType: 'Explore' } as any)
+  // Woken again while still running: still one rover.
+  await $.agent.spawn({ prompt: 'more', description: 'Look', subagentType: 'Explore', resume: { agentId: 'agent-1' } } as any)
+  expect((await drawn($)).split(FX.rover).length - 1).toBe(1)
+  // It finishes and drives off; woken again, a fresh rover rolls in while the old one leaves.
+  agents = []
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't3', agentId: 'agent-1', reason: 'end_turn' } as any)
+  await $.agent.spawn({ prompt: 'again', description: 'Look', subagentType: 'Explore', resume: { agentId: 'agent-1' } } as any)
+  const svg = await drawn($)
+
+  expect(svg.split(FX.rover).length - 1).toBe(2)
+  expect(svg).toContain('#7dff9a')
 })

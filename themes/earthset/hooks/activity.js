@@ -112,7 +112,9 @@ export function prune(act, now) {
 // parking spot, or waits for a free lane.
 export function spawnAgent(act, id, now, shell = false) {
   act = prune(act, now)
-  if (act.agents.some((a) => a.id === id)) {
+  // One rover per running task. A task that runs again while its old rover is still driving off
+  // (a resumed subagent) gets a fresh rover; the old one finishes leaving.
+  if (act.agents.some((a) => a.id === id && a.status === 'running')) {
     return act
   }
   let agent = { id, shell, at: now, lane: freeLane(act.agents), status: 'running', move: null }

@@ -97,6 +97,18 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // /clear, /resume and /branch reset every session value to its default, and session.start
+  // doesn't run again after them: so set the theme again and show the context window as it now stands.
+  on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
+    await refresh($)
+
+    if (await isOn($)) {
+      await applyLook($)
+    }
+
+    return next(e)
+  })
+
   // A client that joins late gets the theme too.
   on('session.attach', async ($, e, next) => {
     const result = await next(e)

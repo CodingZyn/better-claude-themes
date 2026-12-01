@@ -162,10 +162,12 @@ export const register: Register = on => {
   })
 
   // A subagent starts, in the background or not: its white rover rolls in and parks, or waits
-  // for a free lane.
+  // for a free lane. A finished subagent that Claude wakes again (SendMessage) is the same agent
+  // coming back: it keeps its own id, so it gets one rover, never a second.
   on('agent.spawn', async ($, e, next) => {
     const result = await next(e)
-    const id = 'agentId' in result ? result.agentId : undefined
+    const spawned = 'agentId' in result ? result.agentId : undefined
+    const id = e.resume?.agentId ?? spawned
 
     if (typeof id === 'string') {
       await changeActivity($, (act, now) => spawnAgent(act, id, now))
@@ -244,6 +246,23 @@ export const register: Register = on => {
     }
 
     return result
+  })
+
+  // /clear, /resume and /branch reset every session value to its default, and session.start
+  // doesn't run again after them: so set the theme again, put Earth where the context window now
+  // stands, and start the session's effects over.
+  on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
+    draft = undefined
+    await refresh($)
+    const live = await liveAgents($)
+
+    await changeActivity($, (act, now) => reconcile(setCrew(act, 'idle'), live, now))
+
+    if (await isOn($)) {
+      await applyLook($)
+    }
+
+    return next(e)
   })
 
   // A client that joins late gets the theme too.
