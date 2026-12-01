@@ -10,6 +10,7 @@ import {
   prune,
   reconcile,
   novaDone,
+  novaEndsIn,
   novaStart,
   setCrew,
   spawnAgent,
@@ -216,4 +217,27 @@ test('no keyframe sets its own stepped timing, which stops Chrome playing the an
   for (const t of [T0 + 1000, T0 + 30_200, T0 + 33_000]) {
     expect(fxParts(act, t).css.includes('animation-timing-function')).toBe(false)
   }
+})
+
+test('the supernova knows when it is over, so the theme can redraw without it', () => {
+  const started = novaStart(emptyActivity(), T0)
+
+  expect(novaEndsIn(emptyActivity(), T0)).toBe(null)
+  // Not yet finished: over two minutes for the hole at most, then ten seconds of burst.
+  expect(novaEndsIn(started, T0)).toBe(130_000)
+  // Finished 10 s in: the burst starts then and is gone ten seconds later.
+  expect(novaEndsIn(novaDone(started, T0 + 10_000), T0 + 10_000)).toBe(10_000)
+  // Finished during the collapse: the burst waits for the collapse to end at 6 s.
+  expect(novaEndsIn(novaDone(started, T0 + 2000), T0 + 2000)).toBe(14_000)
+})
+
+test('the burst builds over seconds, not in a blink', () => {
+  const done = novaDone(novaStart(emptyActivity(), T0), T0 + 10_000)
+  const flash = fxParts(done, T0 + 10_000).css.match(/@keyframes nf\{(.*?)\}\}/)?.[1] ?? ''
+  // Find when the flash peaks: no earlier than 0.8 s into a 10 s run (8 %).
+  const frames = [...flash.matchAll(/([0-9.]+)%\{opacity:([0-9.]+)/g)].map((m) => [Number(m[1]), Number(m[2])])
+  const peak = frames.reduce((a, b) => ((b[1] ?? 0) > (a[1] ?? 0) ? b : a), [0, 0])
+
+  expect(peak[0]).toBeGreaterThanOrEqual(8)
+  expect(peak[1]).toBeLessThanOrEqual(0.85)
 })

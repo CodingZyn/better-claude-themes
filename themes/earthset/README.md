@@ -37,7 +37,7 @@ It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.se
 | You send a message | A slow shooting star crosses the sky. |
 | Claude is working | The red light on the astronaut's backpack pulses. |
 | Claude asks you a question | The alien turns to you and waves until you answer. |
-| The conversation compacts its context window | The galaxy goes supernova. It collapses over 6 seconds, spinning faster, into a dark hole with a violet ring that waits while compaction runs. When compaction finishes, it bursts in one bright flash and an expanding shock ring, springs back out, overshoots a little and settles into its slow turn. A subagent compacting sets off nothing; if compaction never reports finishing, the hole bursts after 2 minutes. |
+| The conversation compacts its context window | The galaxy goes supernova. It collapses over 6 seconds, spinning faster, into a dark hole with a violet ring that waits while compaction runs. When compaction finishes, it bursts in one bright flash and an expanding shock ring, and the galaxy grows back out over about 7 seconds, overshoots a little and settles into its slow turn. The burst builds over seconds rather than in a blink, since the app holds a backdrop still if it flashes or sweeps too fast; and when the supernova is over the theme redraws, so nothing of it is left behind. A subagent compacting sets off nothing; if compaction never reports finishing, the hole bursts after 2 minutes. |
 
 An agent leaves when the session stops listing it as running. A background shell command leaves when Claude receives its finish notice or it is stopped; one never reported on leaves after three hours.
 

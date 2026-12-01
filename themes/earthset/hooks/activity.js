@@ -36,7 +36,7 @@ export function emptyActivity() {
 
 // The supernova's timing, in seconds: the collapse, the longest the hole waits for compaction to
 // finish, and the burst and settling after.
-const NOVA = { collapse: 6, holdMax: 120, settle: 8 }
+const NOVA = { collapse: 6, holdMax: 120, settle: 10 }
 
 // When the burst starts and the whole thing ends, in seconds after compaction started.
 function novaTimes(nova) {
@@ -44,6 +44,14 @@ function novaTimes(nova) {
   const burst = Math.max(NOVA.collapse, Math.min(done, NOVA.holdMax))
 
   return { burst, end: burst + NOVA.settle }
+}
+
+// How long from `now` until the supernova is over and gone, in ms; null when there is none.
+export function novaEndsIn(act, now) {
+  if (!act.nova) {
+    return null
+  }
+  return Math.max(0, act.nova.start + novaTimes(act.nova).end * 1000 - now)
 }
 
 // Compaction starts: the galaxy begins to collapse (unless a supernova is already under way).
@@ -350,7 +358,9 @@ function drawCrew(act, now, out) {
 }
 
 const easeIn = (k) => k * k
-const easeOut = (k) => 1 - (1 - k) ** 3
+// Gentle on purpose: the app holds a backdrop still if it flashes or sweeps too fast, so the burst
+// spreads its change over seconds rather than packing it into the first one.
+const easeOut = (k) => 1 - (1 - k) ** 2
 
 // A value made of phases [from, to, value or fn(0..1)] over seconds since compaction started.
 function phaseAt(phases, t) {
@@ -410,14 +420,16 @@ function drawNova(act, now, out) {
     return
   }
   const C = NOVA.collapse
-  const scale = [[0, C, (k) => 1 - 0.97 * easeIn(k)], [C, B, 0.03], [B, B + 4.5, (k) => 0.03 + 1.05 * easeOut(k)], [B + 4.5, B + 7.5, (k) => 1.08 - 0.08 * smooth(k)], [B + 7.5, 1e9, 1]]
-  const swirl = [[0, C, (k) => 540 * easeIn(k)], [C, B, 540], [B, B + 6, (k) => 540 + 180 * easeOut(k)], [B + 6, 1e9, 720]]
-  const hole = [[0, C / 2, 0], [C / 2, C, (k) => smooth(k)], [C, B, 1], [B, B + 0.6, (k) => 1 - k], [B + 0.6, 1e9, 0]]
+  // The swirl turns a whole number of turns in all (720 degrees), so the galaxy hands back to its
+  // own slow spin without a jump.
+  const scale = [[0, C, (k) => 1 - 0.97 * easeIn(k)], [C, B, 0.03], [B, B + 7, (k) => 0.03 + 1.01 * easeOut(k)], [B + 7, B + 9.5, (k) => 1.04 - 0.04 * smooth(k)], [B + 9.5, 1e9, 1]]
+  const swirl = [[0, C, (k) => 360 * easeIn(k)], [C, B, 360], [B, B + 9, (k) => 360 + 360 * easeOut(k)], [B + 9, 1e9, 720]]
+  const hole = [[0, C / 2, 0], [C / 2, C, (k) => smooth(k)], [C, B, 1], [B, B + 1.2, (k) => 1 - smooth(k)], [B + 1.2, 1e9, 0]]
   const holeSize = [[0, C / 2, 0.6], [C / 2, C, (k) => 0.6 + 0.4 * smooth(k)], [C, 1e9, 1]]
-  const flash = [[0, B, 0], [B, B + 0.35, (k) => 0.95 * k], [B + 0.35, B + 2.6, (k) => 0.95 * (1 - easeOut(k))], [B + 2.6, 1e9, 0]]
-  const flashSize = [[0, B, 0.5], [B, B + 2.6, (k) => 0.5 + 6.5 * easeOut(k)], [B + 2.6, 1e9, 7]]
-  const ring = [[0, B, 0], [B, B + 0.2, (k) => 0.9 * k], [B + 0.2, B + 4.5, (k) => 0.9 * (1 - k)], [B + 4.5, 1e9, 0]]
-  const ringSize = [[0, B, 0.5], [B, B + 4.5, (k) => 0.5 + 15 * easeOut(k)], [B + 4.5, 1e9, 15.5]]
+  const flash = [[0, B, 0], [B, B + 1, (k) => 0.85 * smooth(k)], [B + 1, B + 4, (k) => 0.85 * (1 - smooth(k))], [B + 4, 1e9, 0]]
+  const flashSize = [[0, B, 0.5], [B, B + 4, (k) => 0.5 + 6.5 * easeOut(k)], [B + 4, 1e9, 7]]
+  const ring = [[0, B, 0], [B, B + 0.6, (k) => 0.75 * smooth(k)], [B + 0.6, B + 6, (k) => 0.75 * (1 - k)], [B + 6, 1e9, 0]]
+  const ringSize = [[0, B, 0.5], [B, B + 6, (k) => 0.5 + 15 * easeOut(k)], [B + 6, 1e9, 15.5]]
   const tracks = [
     ['nv', '.nv', scale, (v) => `transform:scale(${r1(v * 1000) / 1000})`],
     ['nw', '.sw', swirl, (v) => `transform:rotate(${r1(v)}deg)`],

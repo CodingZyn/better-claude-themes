@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import type { EarthsetActivity } from '../types'
-import { DEMO, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, novaDone, novaStart, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
+import { DEMO, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, novaDone, novaEndsIn, novaStart, prune, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
 import { sceneSvg, snapPercent } from './earth.js'
 import { makeColors } from './make-colors.js'
 import { ALT } from './scenes.js'
@@ -88,6 +88,21 @@ async function changeActivity($: EngineInterface, change: (act: EarthsetActivity
   }
 }
 
+// When the supernova's timeline is over, redraw without it. The app may hold a backdrop still
+// partway through a bright burst, and only a redraw clears what it froze.
+let novaSweep: { cancel: () => void } | undefined
+
+async function sweepNovaLater($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  const wait = novaEndsIn(draft ?? (await read($, activity)), now)
+
+  novaSweep?.cancel()
+  novaSweep = wait === null ? undefined : $.clock.after(wait + 250, () => {
+    novaSweep = undefined
+    void changeActivity($, (act, at) => prune(act, at))
+  })
+}
+
 type LiveAgent = { id: string; kind: string; taskStatus: string }
 
 async function liveAgents($: EngineInterface): Promise<LiveAgent[]> {
@@ -137,10 +152,12 @@ export const register: Register = on => {
       return next(e)
     }
     await changeActivity($, (act, now) => novaStart(act, now))
+    await sweepNovaLater($)
     try {
       return await next(e)
     } finally {
       await changeActivity($, (act, now) => novaDone(act, now))
+      await sweepNovaLater($)
     }
   })
 
@@ -287,7 +304,10 @@ export const register: Register = on => {
     // A pretend compaction of 10 seconds: the collapse, the hole, then the supernova.
     if (arg === 'nova') {
       await changeActivity($, (act, now) => novaStart(act, now))
-      $.clock.after(10_000, () => void changeActivity($, (act, now) => novaDone(act, now)))
+      await sweepNovaLater($)
+      $.clock.after(10_000, () => {
+        void changeActivity($, (act, now) => novaDone(act, now)).then(() => sweepNovaLater($))
+      })
 
       return { text: 'Earthset: a pretend compaction. The galaxy collapses into a dark hole, waits 10 seconds, then goes supernova and settles.' }
     }
