@@ -50,23 +50,17 @@ const { theme, problems } = makeColors({
 
 // No blur on the glass: blurring a moving backdrop costs work on every change beneath it.
 // A light veil on the panels the app frosts; the side panels are not among them.
-// The messages, kept quiet. Your own sit in a clear bubble: a drawing of a faint violet rounded
-// outline with nothing in its middle, so the scene shows straight through. Over a backdrop the app
-// keeps words at 3:1 or better against anything that could lie behind them, so it paints the
-// bubble's backgroundColor under the words alone: navy at 60 %, just above the 55 % its check
-// allows (a plain bubble color under about half is refused outright, and the app draws its own).
-// Each run of Claude's words asks for a barely-there dark panel. Both keep the app's fonts.
-const BUBBLE_OUTLINE = 'M14.5 .5H17.5A14 14 0 0 1 31.5 14.5V17.5A14 14 0 0 1 17.5 31.5H14.5A14 14 0 0 1 .5 17.5V14.5A14 14 0 0 1 14.5 .5Z'
+// The messages, kept quiet. Your own sit in a navy bubble with a faint violet edge, as see-through
+// as the app keeps one: over a backdrop it holds words at 3:1 against anything that could lie behind
+// them, and draws its own bubble in place of one too faint for that. For this navy its check keeps
+// 55 % and up, so it is 58 %. Each run of Claude's words asks for a barely-there dark panel. Both
+// keep the app's fonts.
 
 const LOOK: ThemeSetArgs = {
   colors: theme,
   backdrop: { scene: SCENE_NAME, glass: { blur: 0, tint: '#070712', opacity: 0.3 } },
   style: {
-    UserMessage: {
-      color: 'text-primary',
-      backgroundColor: '#12142c99',
-      fill: { vector: { viewBox: 32, slice: 15, paths: [{ d: BUBBLE_OUTLINE, strokeWidth: 1, color: '#7a6cc04d' }] } },
-    },
+    UserMessage: { color: 'text-primary', backgroundColor: '#12142c94', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 },
     AssistantMessage: { color: 'text-primary', backgroundColor: '#0707124d', radius: 10, paddingX: 12, paddingY: 8 },
   },
 }
