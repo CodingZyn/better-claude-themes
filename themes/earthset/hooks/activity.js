@@ -365,7 +365,9 @@ function phaseAt(phases, t) {
 }
 
 // One animation of `phases` from `t0` to `t1` (seconds since compaction started): keyframes at
-// each phase's ends and through its curves, each stretch stepping every 0.1 s on its own.
+// each phase's ends and through its curves, the whole run stepping every 0.1 s. (A timing
+// function inside the keyframes stops Chrome from playing the animation at all, so there is one
+// for the whole run.)
 function novaTrack(name, phases, t0, t1, css) {
   let times = [t0, t1]
 
@@ -384,14 +386,12 @@ function novaTrack(name, phases, t0, t1, css) {
   }
   times = [...new Set(times.map((t) => Math.round(t * 100) / 100))].sort((p, q) => p - q)
   const span = t1 - t0
-  const frames = times.map((t, i) => {
-    const next = times[i + 1] ?? t
-    const steps = Math.max(1, Math.round((next - t) / 0.1))
+  const frames = times.map((t) => `${Math.round(((t - t0) / span) * 10000) / 100}%{${css(phaseAt(phases, t))}}`)
 
-    return `${r1(((t - t0) / span) * 1000) / 10}%{${css(phaseAt(phases, t))};animation-timing-function:steps(${steps})}`
-  })
-
-  return { css: `@keyframes ${name}{${frames.join('')}}`, run: `animation:${name} ${r1(span)}s 1 forwards` }
+  return {
+    css: `@keyframes ${name}{${frames.join('')}}`,
+    run: `animation:${name} ${r1(span)}s steps(${Math.max(1, Math.round(span / 0.1))}) 1 forwards`,
+  }
 }
 
 function drawNova(act, now, out) {

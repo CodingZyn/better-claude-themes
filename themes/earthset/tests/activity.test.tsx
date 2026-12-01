@@ -208,3 +208,12 @@ test("a compaction that never reports finishing still bursts after two minutes",
 
   expect(fxParts(started, T0 + 121_000).sky).toContain('url(#nvg)')
 })
+
+test('no keyframe sets its own stepped timing, which stops Chrome playing the animation', () => {
+  let act = novaDone(novaStart(emptyActivity(), T0), T0 + 30_000)
+
+  act = addStar(addRocket(spawnAgent(act, 'a', T0), 'commit', T0), T0)
+  for (const t of [T0 + 1000, T0 + 30_200, T0 + 33_000]) {
+    expect(fxParts(act, t).css.includes('animation-timing-function')).toBe(false)
+  }
+})
