@@ -110,3 +110,14 @@ test('the terminal and editors draw no backdrop', async ($, on) => {
     await ui.unmount()
   }
 })
+
+test('Notepad types one character at a time, with no timing inside its keyframes', () => {
+  const svg = sceneSvg(0)
+  const first = svg.match(/@keyframes ty0\{(.*?)\}\}/)?.[1] ?? ''
+
+  // 'TODO LIST' is 9 characters: a keyframe for each, plus the start, the pause and the reset.
+  expect((first.match(/%\{/g) ?? []).length).toBe(9 + 4)
+  expect(svg).toContain('animation:ty0 64s steps(1,end) infinite')
+  // A timing function inside keyframes stops Chrome playing the animation.
+  expect(svg.includes('animation-timing-function')).toBe(false)
+})

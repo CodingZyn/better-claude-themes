@@ -103,9 +103,13 @@ export function sceneSvg(percent = 0) {
   body += `<g clip-path="url(#note)">` + LINES.map(([s, a, b], i) => {
     const w = s.length * 15, y = NY + 116 + i * 36
     const next = i + 1 < LINES.length ? LINES[i + 1][1] : 95
-    typeCss += `@keyframes cr${i}{0%{opacity:0}${a}%{opacity:1}${next}%{opacity:0}}@keyframes ty${i}{0%{transform:translateX(0);animation-timing-function:steps(1,end)}${a}%{transform:translateX(0);animation-timing-function:steps(${s.length},end)}${b}%{transform:translateX(${w}px);animation-timing-function:steps(1,end)}95%,100%{transform:translateX(0)}}`
+    // The paper-coloured cover slides right one character at a time, uncovering the line. A
+    // keyframe at every character, held until the next by the run's steps(1,end): a timing
+    // function inside keyframes would stop Chrome playing the animation at all.
+    const typing = Array.from({ length: s.length }, (_, k) => `${f(a + ((b - a) * (k + 1)) / s.length)}%{transform:translateX(${f((w * (k + 1)) / s.length)}px)}`).join('')
+    typeCss += `@keyframes cr${i}{0%{opacity:0}${a}%{opacity:1}${next}%{opacity:0}}@keyframes ty${i}{0%{transform:translateX(0)}${a}%{transform:translateX(0)}${typing}95%{transform:translateX(0)}100%{transform:translateX(0)}}`
     return `<text x="${NX + 26}" y="${y}" font-size="25" fill="${INK}" ${MONO} textLength="${w}" lengthAdjust="spacing">${s}</text>` +
-      `<g style="animation:ty${i} ${t(16)}s infinite"><rect x="${NX + 26}" y="${y - 26}" width="420" height="36" fill="${PAPER}"/><g style="animation:cr${i} ${t(16)}s steps(1,end) infinite"><rect x="${NX + 28}" y="${y - 22}" width="12" height="26" fill="${INK}" style="animation:f2 ${t(1)}s steps(1,end) infinite"/></g></g>`
+      `<g style="animation:ty${i} ${t(16)}s steps(1,end) infinite"><rect x="${NX + 26}" y="${y - 26}" width="420" height="36" fill="${PAPER}"/><g style="animation:cr${i} ${t(16)}s steps(1,end) infinite"><rect x="${NX + 28}" y="${y - 22}" width="12" height="26" fill="${INK}" style="animation:f2 ${t(1)}s steps(1,end) infinite"/></g></g>`
   }).join('') + `</g>`
 
   // ===== Starfield screensaver in a window. =====
