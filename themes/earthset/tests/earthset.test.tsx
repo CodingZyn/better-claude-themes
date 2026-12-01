@@ -672,7 +672,7 @@ test('the messages are styled quietly: a navy bubble with a faint violet edge, a
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const style = themes[0]?.style
 
-  expect(style?.UserMessage).toEqual({ color: 'text-primary', backgroundColor: '#12142c1f', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 })
+  expect(style?.UserMessage).toEqual({ color: 'text-primary', backgroundColor: 'transparent', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 })
   expect(style?.AssistantMessage?.color).toBe('text-primary')
   expect(style?.AssistantMessage?.backgroundColor).toBe('#0707124d')
   // The app's own fonts and sizes.

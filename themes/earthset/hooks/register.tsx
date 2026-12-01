@@ -50,14 +50,14 @@ const { theme, problems } = makeColors({
 
 // No blur on the glass: blurring a moving backdrop costs work on every change beneath it.
 // A light veil on the panels the app frosts; the side panels are not among them.
-// The messages, kept quiet: your own in a dark navy bubble with a faint violet edge, and each run of
+// The messages, kept quiet: your own in a clear bubble with a faint violet edge, and each run of
 // Claude's words on a barely-there dark panel, so the text stays crisp over Earth and the galaxy.
 // Both keep the theme's own text color and the app's fonts.
 const LOOK: ThemeSetArgs = {
   colors: theme,
   backdrop: { scene: SCENE_NAME, glass: { blur: 0, tint: '#070712', opacity: 0.3 } },
   style: {
-    UserMessage: { color: 'text-primary', backgroundColor: '#12142c1f', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 },
+    UserMessage: { color: 'text-primary', backgroundColor: 'transparent', borderColor: '#7a6cc04d', borderWidth: 1, radius: 14 },
     AssistantMessage: { color: 'text-primary', backgroundColor: '#0707124d', radius: 10, paddingX: 12, paddingY: 8 },
   },
 }
