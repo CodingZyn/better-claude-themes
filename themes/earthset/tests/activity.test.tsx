@@ -9,6 +9,8 @@ import {
   gitLaunches,
   prune,
   reconcile,
+  novaDone,
+  novaStart,
   setCrew,
   spawnAgent,
   taskNotice,
@@ -168,4 +170,41 @@ test("a task's finish notice names the task and how it ended", () => {
   expect(taskNotice(done)).toEqual({ id: 'b7x2', failed: false })
   expect(taskNotice(failed)).toEqual({ id: 'a1', failed: true })
   expect(taskNotice('hello')).toBe(null)
+})
+
+test('a compaction collapses the galaxy into a hole that waits, then it goes supernova and settles', () => {
+  const started = novaStart(emptyActivity(), T0)
+  // Collapsing: the galaxy shrinks and swirls toward its centre.
+  const collapsing = fxParts(started, T0 + 2000)
+
+  expect(collapsing.css).toContain('.nv{animation:nv')
+  expect(collapsing.css).toContain('.sw{animation:nw')
+  // Still compacting a minute later: the dark hole waits, the galaxy shrunk away.
+  const waiting = fxParts(started, T0 + 60_000)
+
+  expect(waiting.sky).toContain('fill="#020208"')
+  expect(waiting.sky).toContain('transform="scale(1)"')
+  expect(waiting.sky).not.toContain('scale(0)')
+  // Compaction finished: one bright flash and a shock ring burst out.
+  const done = novaDone(started, T0 + 60_000)
+  const burst = fxParts(done, T0 + 60_300)
+
+  expect(burst.sky).toContain('url(#nvg)')
+  expect(burst.css).toContain('@keyframes nf{')
+  // One flash only: its opacity rises once and falls once.
+  const flash = burst.css.match(/@keyframes nf\{(.*?)\}\}/)?.[1] ?? ''
+  const ops = [...flash.matchAll(/opacity:([0-9.]+)/g)].map((m) => Number(m[1]))
+  const peak = ops.indexOf(Math.max(...ops))
+
+  expect(ops.slice(0, peak + 1).every((o, i, a) => i === 0 || o >= (a[i - 1] ?? 0))).toBe(true)
+  expect(ops.slice(peak).every((o, i, a) => i === 0 || o <= (a[i - 1] ?? 1))).toBe(true)
+  // Settled and gone soon after.
+  expect(fxParts(done, T0 + 75_000).sky).toBe('')
+  expect(prune(done, T0 + 75_000).nova).toBe(null)
+})
+
+test("a compaction that never reports finishing still bursts after two minutes", () => {
+  const started = novaStart(emptyActivity(), T0)
+
+  expect(fxParts(started, T0 + 121_000).sky).toContain('url(#nvg)')
 })

@@ -16,6 +16,10 @@ export declare function reconcile(
 ): EarthsetActivity
 export declare function addRocket(act: EarthsetActivity, kind: 'commit' | 'push', now: number): EarthsetActivity
 export declare function addStar(act: EarthsetActivity, now: number): EarthsetActivity
+/** Compaction starts: the galaxy begins to collapse. */
+export declare function novaStart(act: EarthsetActivity, now: number): EarthsetActivity
+/** Compaction finishes: the hole bursts once the collapse is complete. */
+export declare function novaDone(act: EarthsetActivity, now: number): EarthsetActivity
 export declare function setCrew(act: EarthsetActivity, crew: EarthsetActivity['crew']): EarthsetActivity
 export declare function gitLaunches(command: unknown): ('commit' | 'push')[]
 export declare function fxParts(

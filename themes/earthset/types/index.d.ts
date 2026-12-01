@@ -21,6 +21,8 @@ export type EarthsetActivity = {
   rockets: { kind: 'commit' | 'push'; at: number }[]
   stars: { at: number; seed: number }[]
   crew: 'idle' | 'working' | 'waiting'
+  /** A supernova for a compaction: when it started and, once known, when it finished (epoch ms). */
+  nova: { start: number; done: number | null } | null
 }
 
 declare module 'claude-code' {

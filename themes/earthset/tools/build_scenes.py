@@ -275,8 +275,13 @@ GCORE_DEF = ('<radialGradient id="gcore"><stop offset="0" stop-color="#fbeccb" s
              '<stop offset="1" stop-color="#7a6fc8" stop-opacity="0"/></radialGradient>')
 
 HEAD = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid slice">'
-GAL_OPEN = (f'<g opacity=".8" transform="translate({GAL_X} {GAL_Y}) rotate({GAL_TILT}) scale(1 {GAL_SQUASH})">'
+# The galaxy, layer by layer: placed; "nv" scales it in the screen's plane (a supernova's collapse
+# and burst when the context window compacts); tilted and squashed into its disc; "sw" swirls it
+# faster during a supernova; its angle now; and its own slow spin. "nv" and "sw" rest untouched.
+GAL_OPEN = (f'<g transform="translate({GAL_X} {GAL_Y})"><g class="nv">'
+            f'<g opacity=".8" transform="rotate({GAL_TILT}) scale(1 {GAL_SQUASH})"><g class="sw">'
             '<g transform="rotate(__GA__)"><g class="spin">')
+GAL_CLOSE = "</g></g></g></g></g></g>"
 EARTH_OPEN = f'<g class="ew"><g transform="translate({EARTH_X} __EY__)">'
 
 
@@ -313,7 +318,7 @@ def pixel_scene():
             if d < 14:
                 core[(gx, gy)] = "#f3dcae" if d < 4 else "#d9a7b8" if d < 8 else "#9a7cc4"
     out.append(GAL_OPEN + '<circle r="330" fill="url(#gcore)" opacity=".28"/>'
-               + f'<g opacity=".35">{grid_paths(core)}</g>' + grid_paths(gal) + "</g></g></g>")
+               + f'<g opacity=".35">{grid_paths(core)}</g>' + grid_paths(gal) + GAL_CLOSE)
 
     # earth
     out.append("__SKYFX__")
@@ -783,6 +788,7 @@ def fx_data():
         "landerBeacon": [LANDER_X + 10 * P, (LANDER_BASE // P - len(LANDER)) * P - P],
         "astroPack": astro_pack_light(),
         "earthNight": EARTH_NIGHT,
+        "galaxy": [GAL_X, GAL_Y],
     }
 
 

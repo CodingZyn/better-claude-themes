@@ -287,3 +287,30 @@ test('the night is tilted like the old crescent, and the clouds glide slowly and
   // Each step moves far less than an art pixel.
   expect(period / (cycle * 10)).toBeLessThan(EARTH.pixel / 50)
 })
+
+test('compacting the main conversation sets off the supernova; a subagent compacting does not', async ($, on) => {
+  agents = []
+  engine(on, { value: 10 }, [])
+  on('session.compact', (_: unknown, e: any) => ({ messages: e.messages }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.session.compact({ trigger: 'auto', agentId: 'sub-1', messages: [{ role: 'user', text: 'hello', toolUses: [] }] } as any)
+  expect((await drawn($)).includes('fill="#020208"')).toBe(false)
+
+  await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'hello', toolUses: [] }] } as any)
+  const svg = await drawn($)
+
+  expect(svg).toContain('fill="#020208"')
+  expect(svg).toContain('.nv{animation:nv')
+})
+
+test('/earthset nova plays a pretend compaction', async ($, on) => {
+  agents = []
+  engine(on, { value: 10 }, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const reply: any = await $.command.run({ command: 'earthset', args: 'nova' } as any)
+
+  expect(String(reply.text)).toContain('supernova')
+  expect(await drawn($)).toContain('.nv{animation:nv')
+})

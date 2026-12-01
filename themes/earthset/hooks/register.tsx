@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import type { EarthsetActivity } from '../types'
-import { DEMO, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
+import { DEMO, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, novaDone, novaStart, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
 import { sceneSvg, snapPercent } from './earth.js'
 import { makeColors } from './make-colors.js'
 import { ALT } from './scenes.js'
@@ -14,7 +14,7 @@ const live = atom({ plugin: 'earthset', key: 'live' } as const, 0)
 const pinned = atom({ plugin: 'earthset', key: 'pinned' } as const, -1)
 // What the scene shows of the session: rovers, rockets, shooting stars and the crew.
 // The tag changes with the value's fields, so a value an earlier version stored is declined.
-const activity = atom({ plugin: 'earthset', key: 'activity' } as const, emptyActivity(), { shape: 'activity-3' })
+const activity = atom({ plugin: 'earthset', key: 'activity' } as const, emptyActivity(), { shape: 'activity-4' })
 
 // Deep navy with a violet lean, dark only, so text stays clear over the night sky.
 // The app draws the scene across the whole window but paints its side panels solid with
@@ -47,7 +47,7 @@ const LOOK: ThemeSetArgs = {
 }
 
 const HELP =
-  'Earthset commands: /earthset demo (play every effect once), /earthset off, /earthset on, /earthset 0-100 (pin Earth to a percentage to preview), /earthset live (follow the context window again).'
+  'Earthset commands: /earthset demo (play every effect once), /earthset nova (play a compaction supernova), /earthset off, /earthset on, /earthset 0-100 (pin Earth to a percentage to preview), /earthset live (follow the context window again).'
 
 async function isOn($: EngineInterface): Promise<boolean> {
   return (await $.store.get('isOn')) !== false
@@ -111,7 +111,7 @@ export const register: Register = on => {
     await $.command.register({
       name: 'earthset',
       description: 'Earthset theme: turn it off or on, or preview Earth at a percentage',
-      argumentHint: 'demo | off | on | live | 0-100',
+      argumentHint: 'demo | nova | off | on | live | 0-100',
     })
     // An earlier version kept a style choice here; there is one style now.
     await $.store.delete('style')
@@ -127,6 +127,21 @@ export const register: Register = on => {
     }
 
     return next(e)
+  })
+
+  // The main conversation compacts its context window: the galaxy collapses into a dark hole that
+  // waits while compaction runs, then goes supernova when it finishes. A subagent's own
+  // compaction sets off nothing.
+  on('session.compact', async ($, e, next) => {
+    if (e.agentId !== undefined) {
+      return next(e)
+    }
+    await changeActivity($, (act, now) => novaStart(act, now))
+    try {
+      return await next(e)
+    } finally {
+      await changeActivity($, (act, now) => novaDone(act, now))
+    }
   })
 
   // A subagent starts, in the background or not: its white rover rolls in and parks, or waits
@@ -268,6 +283,13 @@ export const register: Register = on => {
           'a commit rocket and a push rocket leave the Earth, and a shooting star crosses. The alien waves for 20 seconds, ' +
           'then the backpack light pulses for 20, and after a minute both rovers drive off.',
       }
+    }
+    // A pretend compaction of 10 seconds: the collapse, the hole, then the supernova.
+    if (arg === 'nova') {
+      await changeActivity($, (act, now) => novaStart(act, now))
+      $.clock.after(10_000, () => void changeActivity($, (act, now) => novaDone(act, now)))
+
+      return { text: 'Earthset: a pretend compaction. The galaxy collapses into a dark hole, waits 10 seconds, then goes supernova and settles.' }
     }
     if (arg === 'off') {
       await $.store.set('isOn', false)
