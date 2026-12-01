@@ -255,3 +255,19 @@ test('every supernova part rests at its finished, invisible look', () => {
     }
   }
 })
+
+test('the swirl is one slow turn on the way in and none on the way out', () => {
+  const started = novaStart(emptyActivity(), T0)
+  const turnIn = fxParts(started, T0).css.match(/@keyframes nw\{(.*?)\}\}/)?.[1] ?? ''
+  const angles = [...turnIn.matchAll(/rotate\(([0-9.]+)deg\)/g)].map((m) => Number(m[1]))
+
+  expect(Math.max(...angles)).toBe(360)
+  // Eased: the first and last stretches turn far less than the middle ones.
+  const turns = angles.slice(1).map((a, i) => a - (angles[i] ?? 0)).filter((d) => d > 0)
+
+  expect((turns[0] ?? 0) < Math.max(...turns) / 3).toBe(true)
+  // After the burst begins, the swirl holds still at one full turn.
+  const out = fxParts(novaDone(started, T0 + 10_000), T0 + 10_000).css.match(/@keyframes nw\{(.*?)\}\}/)?.[1] ?? ''
+
+  expect([...new Set([...out.matchAll(/rotate\(([0-9.]+)deg\)/g)].map((m) => m[1]))]).toEqual(['360'])
+})
