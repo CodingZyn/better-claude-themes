@@ -13,8 +13,9 @@ const BACKDROP = {
 } as const
 
 // Stands in for the engine beneath the mod: each `$` call it makes is answered here.
-// `tokens` set to undefined is the app with no reading, as just after a compaction; `estimate` is
-// then what its own count of the window comes to. `compact` runs while /compact does.
+// `tokens` set to undefined is the app with no reading, as the app says it has just after a
+// compaction; `estimate` is what its own count of the window comes to. `compact` runs while
+// /compact does.
 function engine(
   on: any,
   percent: { value: number | undefined; tokens?: number; estimate?: number; limits?: { kind: string; percentUsed: number }[]; compact?: () => void },
@@ -551,7 +552,8 @@ test('a precompute compacts nothing yet, so it sets off nothing and leaves the b
 
 test('/compact collapses the galaxy as it starts and bursts it as it finishes; then Earth rises, once', async ($, on) => {
   // As under an organization's security default: session.compact never reaches the theme, but
-  // /compact does. It takes 20 seconds, and leaves the app with no reading of the window.
+  // /compact does. It takes 20 seconds, and as it ends the app still holds the reading from
+  // before it, as the app did in use; only its own count of the window has fallen.
   agents = []
   const usage: Parameters<typeof engine>[1] = { value: 80, tokens: 160_000 }
 
@@ -562,8 +564,6 @@ test('/compact collapses the galaxy as it starts and bursts it as it finishes; t
 
   usage.compact = () => {
     clockNow += 20_000
-    usage.value = undefined
-    usage.tokens = undefined
     usage.estimate = 40_000
   }
   const reply: any = await $.command.run({ command: 'compact', args: '' } as any)
@@ -590,26 +590,65 @@ test('/compact collapses the galaxy as it starts and bursts it as it finishes; t
   expect(earthIn(after.svg)).toBe(earthTarget(20))
 })
 
-test('a /compact that compacts nothing still plays, and leaves the backup watching', async ($, on) => {
+test('a /compact that compacts nothing still plays, and leaves the backup watching after the next reply', async ($, on) => {
   agents = []
-  const usage: Parameters<typeof engine>[1] = { value: 80, tokens: 160_000 }
+  const usage: Parameters<typeof engine>[1] = { value: 80, tokens: 160_000, estimate: 160_000 }
 
   engine(on, usage, [])
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.turn.complete(REPLY)
+  const low = earthIn(await drawn($))
+
   usage.compact = () => {
     clockNow += 3_000
   }
   await $.command.run({ command: 'compact', args: '' } as any)
   clockNow += NOVA_LEAD
   expect((await backdrop($)).shader?.values.phase).toBe(2)
-  // A minute on, a fall the theme never heard of is still caught.
+  // Nothing fell, so Earth stays where it is; the next reply shows the window a little fuller.
+  clockNow += 60_000
+  expect(earthIn(await drawn($))).toBe(low)
+  usage.value = 82
+  usage.tokens = 164_000
+  await $.turn.complete(REPLY)
+  expect(/hold-still/.test((await backdrop($)).svg)).toBe(false)
+  // A minute on, a fall the theme never heard of is caught again.
   clockNow += 60_000
   usage.value = 15
   usage.tokens = 30_000
   await $.turn.complete(REPLY)
   clockNow += NOVA_LEAD
   expect((await backdrop($)).shader?.values).toEqual({ phase: 2, ago: 0, since: 0 })
+})
+
+test('a reload between /compact and the next reply still plays the supernova only once', async ($, on) => {
+  // The app's own count hasn't caught up as /compact ends either, so Earth waits for the reply.
+  agents = []
+  const usage: Parameters<typeof engine>[1] = { value: 80, tokens: 160_000, estimate: 160_000 }
+
+  engine(on, usage, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.complete(REPLY)
+  const low = earthIn(await drawn($))
+
+  usage.compact = () => {
+    clockNow += 20_000
+  }
+  await $.command.run({ command: 'compact', args: '' } as any)
+  clockNow += 90_000
+  expect(earthIn(await drawn($))).toBe(low)
+  // The code reloads, reading the window as the app still has it from before /compact.
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  // The reply after shows the window fallen: Earth rises, and no second supernova.
+  usage.value = 21
+  usage.tokens = 42_000
+  await $.turn.complete(REPLY)
+  expect(/hold-still/.test((await backdrop($)).svg)).toBe(false)
+  clockNow += NOVA_LEAD
+  expect((await backdrop($)).shader).toBe(null)
+  clockNow += 60_000
+  expect(earthIn(await drawn($))).toBe(earthTarget(20)) // 21 %, in the 5 % steps Earth moves by
+  expect(earthIn(await drawn($)) === low).toBe(false)
 })
 
 test('a reload of the code mid-glide carries Earth on from where it is', async ($, on) => {

@@ -128,7 +128,8 @@ async function sweepEarthLater($: EngineInterface): Promise<void> {
 // Reads the context window as the status line has it; writes only when Earth would move. Reads the
 // 5-hour usage limit too, for the lander's fuel gauge, in 5 % steps for the same reason. Then Earth
 // glides to its new place, or with `glide` false (as a session opens) is put straight there.
-async function refresh($: EngineInterface, glide = true): Promise<void> {
+// `reply` is a reading at the end of a reply, the only one the backup below looks for a fall in.
+async function refresh($: EngineInterface, glide = true, reply = false): Promise<void> {
   const { context, rateLimits } = await $.session.usage()
   const fiveHour = rateLimits.find((limit) => limit.kind === 'five_hour')
 
@@ -140,7 +141,7 @@ async function refresh($: EngineInterface, glide = true): Promise<void> {
     }
   }
   if (context.percent !== undefined) {
-    await watchForCompaction($, context.tokens, context.window)
+    await watchForCompaction($, context.tokens, context.window, reply)
     const next = snapPercent(context.percent)
 
     if ((await read($, live)) !== next) {
@@ -156,46 +157,61 @@ async function refresh($: EngineInterface, glide = true): Promise<void> {
 // compaction, and when the compaction hook hasn't already played the supernova for it, this does:
 // collapse and burst together, as compaction is over by the time the next reply shows the fall.
 // /clear, /resume and /branch reset the last reading, so their fall sets off nothing.
-async function watchForCompaction($: EngineInterface, tokens: number | undefined, window: number): Promise<void> {
+//
+// `covered` says a compaction hook has played the supernova already: the first reply after it
+// uses it up, whether or not its reading fell (a /compact can compact nothing). Readings outside a
+// reply (a reload, a command) only give the watch its first reading, since just after /compact the
+// app can still hold the one from before it.
+async function watchForCompaction($: EngineInterface, tokens: number | undefined, window: number, reply: boolean): Promise<void> {
   if (tokens === undefined) {
     return
   }
   const seen = await read($, watch)
-  const fell = seen.tokens >= 0 && compacted(seen.tokens, tokens, window)
 
-  if (fell && !seen.covered) {
+  if (!reply) {
+    if (seen.tokens < 0) {
+      await update($, watch, (w) => ({ ...w, tokens }))
+    }
+    return
+  }
+  if (!seen.covered && seen.tokens >= 0 && compacted(seen.tokens, tokens, window)) {
     await changeActivity($, (act, now) => novaDone(novaStart(act, now), now))
     await sweepNovaLater($)
   }
-  const covered = fell ? false : seen.covered
-
-  if (seen.tokens !== tokens || seen.covered !== covered) {
-    await update($, watch, () => ({ tokens, covered }))
+  if (seen.tokens !== tokens || seen.covered) {
+    await update($, watch, () => ({ tokens, covered: false }))
   }
 }
 
-// A compaction just finished: the app has no reading of the context window until the next reply,
+// A compaction just finished, and the next reply is the app's next reading of the context window,
 // so Earth goes where the app's own estimate of the emptied window puts it (the count /context
-// makes, which sends nothing). The scene stands still for the supernova, so Earth starts rising as
-// the scene moves again, and the next reply's reading corrects it. With a reading still there,
-// nothing was compacted: false.
-async function placeAfterCompaction($: EngineInterface): Promise<boolean> {
+// makes, which sends nothing). Just after /compact the app can still hold the old reading, and its
+// estimate the old count: then it looks again every few seconds, for a while, until the estimate
+// shows the window fallen; failing that, the next reply moves Earth. The scene stands still for the
+// supernova, so Earth starts rising as the scene moves again, and the next reply corrects it.
+let compactCheck: { cancel: () => void } | undefined
+
+async function placeAfterCompaction($: EngineInterface, tries = 4): Promise<void> {
+  compactCheck?.cancel()
+  compactCheck = undefined
+  const before = (await read($, watch)).tokens
   const { context } = await $.session.usage({ breakdown: 'summary' })
-
-  if (context.tokens !== undefined) {
-    return false
-  }
   const used = (context.breakdown?.categories ?? []).filter((row) => row.kind === 'used').reduce((sum, row) => sum + row.tokens, 0)
+  const fallen = context.tokens === undefined || (before >= 0 && compacted(before, used, context.window))
 
-  if (used > 0 && context.window > 0) {
+  if (fallen && used > 0 && context.window > 0) {
     const next = snapPercent((100 * used) / context.window)
 
     if ((await read($, live)) !== next) {
       await update($, live, () => next)
     }
     await placeEarth($, true)
+  } else if (tries > 1) {
+    compactCheck = $.clock.after(3000, () => {
+      compactCheck = undefined
+      void placeAfterCompaction($, tries - 1)
+    })
   }
-  return true
 }
 
 // Activity changes redraw at once. They are rare: an agent starting or ending, a rocket, a star,
@@ -309,13 +325,14 @@ export const register: Register = on => {
     } finally {
       await changeActivity($, (act, now) => novaDone(act, now))
       await sweepNovaLater($)
+      await update($, watch, (w) => ({ ...w, covered: true }))
     }
   })
 
   // /compact, typed: the same supernova, around the command itself, which reaches the theme even
   // where the compaction hook above doesn't. The galaxy starts collapsing as /compact starts and
-  // bursts as it finishes; then Earth rises to where the emptied window puts it. A /compact that
-  // compacts nothing leaves the backup watching for the next fall.
+  // bursts as it finishes; then Earth rises to where the emptied window puts it. Either hook notes
+  // the supernova again as compaction ends, so the backup skips the fall the next reply shows.
   on('command.run', { command: 'compact' }, async ($, e, next) => {
     await update($, watch, (w) => ({ ...w, covered: true }))
     await changeActivity($, (act, now) => novaStart(act, now))
@@ -325,9 +342,8 @@ export const register: Register = on => {
     } finally {
       await changeActivity($, (act, now) => novaDone(act, now))
       await sweepNovaLater($)
-      if (!(await placeAfterCompaction($))) {
-        await update($, watch, (w) => ({ ...w, covered: false }))
-      }
+      await update($, watch, (w) => ({ ...w, covered: true }))
+      await placeAfterCompaction($)
     }
   }).catch(($, e, next) => next(e)) // the theme failing never stops /compact
 
@@ -455,7 +471,7 @@ export const register: Register = on => {
     const agentId = e.agentId
 
     if (agentId === undefined) {
-      await refresh($)
+      await refresh($, true, true)
       await changeActivity($, (act, now) => reconcile(setCrew(act, 'idle'), live, now))
     } else {
       const info = live.find((a) => a.id === agentId)
