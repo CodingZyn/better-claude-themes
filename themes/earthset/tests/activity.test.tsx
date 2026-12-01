@@ -184,8 +184,7 @@ test('a compaction collapses the galaxy into a hole that waits, then it goes sup
   const waiting = fxParts(started, T0 + 60_000)
 
   expect(waiting.sky).toContain('fill="#020208"')
-  expect(waiting.sky).toContain('transform="scale(1)"')
-  expect(waiting.sky).not.toContain('scale(0)')
+  expect(waiting.css).toContain('@keyframes nh{0%{opacity:1;')
   // Compaction finished: one bright flash and a shock ring burst out.
   const done = novaDone(started, T0 + 60_000)
   const burst = fxParts(done, T0 + 60_300)
@@ -240,4 +239,19 @@ test('the burst builds over seconds, not in a blink', () => {
 
   expect(peak[0]).toBeGreaterThanOrEqual(8)
   expect(peak[1]).toBeLessThanOrEqual(0.85)
+})
+
+test('every supernova part rests at its finished, invisible look', () => {
+  const started = novaStart(emptyActivity(), T0)
+
+  for (const act of [started, novaDone(started, T0 + 10_000)]) {
+    for (const t of [T0 + 3000, T0 + 10_000, T0 + 12_000]) {
+      const sky = fxParts(act, t).sky
+
+      // The hole, the ring and the flash: each group's own opacity, before its animation, is 0.
+      for (const m of sky.matchAll(/<g opacity="([0-9.]+)" transform="scale\(/g)) {
+        expect(Number(m[1])).toBe(0)
+      }
+    }
+  }
 })

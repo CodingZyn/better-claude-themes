@@ -454,13 +454,16 @@ function drawNova(act, now, out) {
     }
     return phases
   }
+  // Each part rests at how it ends (gone), not how it starts: the animation overrides that while it
+  // plays, and a copy the app shows still, or with its animation stripped while it swaps one
+  // drawing for the next, can then only show the supernova over, never the hole or the ring.
   const draw = (name, opPhases, sizePhases, body) => {
     const phases = merged(opPhases, sizePhases)
     const k = novaTrack(name, phases, t, until, (v) => `opacity:${Math.round(v.o * 100) / 100};transform:scale(${r1(v.s * 100) / 100})`)
-    const v0 = phaseAt(phases, t)
+    const rest = phaseAt(phases, end)
 
     out.css += k.css
-    return `<g opacity="${Math.round(v0.o * 100) / 100}" transform="scale(${r1(v0.s * 100) / 100})" style="${k.run}">${body}</g>`
+    return `<g opacity="${Math.round(rest.o * 100) / 100}" transform="scale(${r1(rest.s * 100) / 100})" style="${k.run}">${body}</g>`
   }
 
   out.sky +=
