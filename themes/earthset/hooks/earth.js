@@ -156,24 +156,113 @@ export function cloudCss(nowMs) {
     `.cl{animation:cl ${cycle}s steps(${Math.round(cycle / 0.1)}) infinite}`
 }
 
+// ---------------------------------------------------------------- the twinkle
+
+/**
+ * Each star group's twinkle for a drawing at `sceneMs`: where in its period it starts (its
+ * phase from the scene's clock, plus the group's own offset, on the 0.1 s tick) and its
+ * brightness there, which the plain markup holds. The keyframes go 1, down to .15 halfway, and
+ * back, stepping within each half.
+ */
+export function twinkle(sceneMs) {
+  return FX.twinkle.map(([period, lead]) => {
+    let at = Math.round(((((sceneMs / 1000 + lead) % period) + period) % period) * 10) / 10
+
+    if (at >= period) {
+      at = 0
+    }
+    const steps = period * 10
+    const k = at / period
+    const half = (q) => Math.floor(q * steps + 1e-9) / steps
+    const level = k < 0.5 ? 1 - 0.85 * half(k / 0.5) : 0.15 + 0.85 * half((k - 0.5) / 0.5)
+
+    return { period, at, level: Math.round(level * 100) / 100 }
+  })
+}
+
+function twinkleCss(sceneMs) {
+  return twinkle(sceneMs)
+    .map(({ period, at }, i) => `.t${i + 1}{animation:tw ${period}s steps(${period * 10})${at > 0 ? ` -${at}s` : ''} infinite}`)
+    .join('')
+}
+
+// ---------------------------------------------------------------- the still scene
+
+// What the app takes out of a scene to show it still: every animation and transition.
+const MOTION_PROP = /^(?:-[a-z]+-)?(?:animation|transition)(?:-|$)/i
+
+/** CSS with its motion taken out, as the app's still frame does: no @-rules, no animation. */
+export function stillCss(css) {
+  let out = ''
+  let i = 0
+
+  while (i < css.length) {
+    const open = css.indexOf('{', i)
+
+    if (open < 0) {
+      break
+    }
+    let depth = 1
+    let j = open + 1
+
+    for (; j < css.length && depth > 0; j++) {
+      depth += css[j] === '{' ? 1 : css[j] === '}' ? -1 : 0
+    }
+    const head = css.slice(i, open).trim()
+    const body = css.slice(open + 1, j - 1)
+
+    i = j
+    if (head.startsWith('@')) {
+      continue
+    }
+    const kept = body.split(';').filter((d) => d.trim() !== '' && !MOTION_PROP.test(d.split(':')[0]?.trim() ?? ''))
+
+    if (kept.length > 0) {
+      out += `${head}{${kept.join(';')}}`
+    }
+  }
+  return out
+}
+
+// Markup with the motion taken out of its style attributes.
+function stillMarkup(svg) {
+  return svg.replace(/ style="([^"]*)"/g, (_, style) => {
+    const kept = style.split(';').filter((d) => d.trim() !== '' && !MOTION_PROP.test(d.split(':')[0]?.trim() ?? ''))
+
+    return kept.length > 0 ? ` style="${kept.join(';')}"` : ''
+  })
+}
+
+// A rule that matches nothing: it makes a still-looking drawing count as moving, so the app keeps
+// playing it (and keeps its still frame of the scene up to date) in the second before the shader.
+const HOLD_CSS = '.hold-still{animation:hold-still 9s infinite}@keyframes hold-still{to{opacity:1}}'
+
 /**
  * The scene as an SVG document. The slow loops carry on across redraws: the galaxy starts at the
  * angle its clock says it has reached, and the day/night cycle and the clouds at their phase, so a
  * redraw never turns any of them back. Their clock is the scene's own (sceneTime): it stands still
  * while a supernova plays. The session's effects (rovers, rockets, stars) run on `nowMs`.
+ *
+ * `mode` is how it shows (see novaMode): 'moving', or for a supernova 'hold' and 'still', the
+ * scene with all its motion taken out. Every moving part's plain markup holds where it is at the
+ * drawing's moment, so all three look the same then.
  */
-export function sceneSvg(percent, nowMs, activity) {
+export function sceneSvg(percent, nowMs, activity, mode = 'moving') {
   const sceneMs = activity ? sceneTime(activity, nowMs) : nowMs
   // Whole art pixels, so the Earth stays on the scene's pixel grid.
   const y = Math.round(earthY(percent) / EARTH.pixel) * EARTH.pixel
   const angle = Math.round((((sceneMs / 1000) % GALAXY_TURN) / GALAXY_TURN) * 36000) / 100
   const rest = restState(sceneMs)
+  const stars = twinkle(sceneMs)
 
   const fx = activity ? fxParts(activity, nowMs) : { css: '', sky: '', earth: '', crew: '', rovers: '' }
   const fill = {
     EY: String(Math.round(y)),
     GA: String(angle),
-    FXCSS: nightCss(sceneMs) + cloudCss(sceneMs) + fx.css,
+    CSS:
+      mode === 'moving'
+        ? FX.motionCss + twinkleCss(sceneMs) + nightCss(sceneMs) + cloudCss(sceneMs) + fx.css
+        : stillCss(fx.css) + (mode === 'hold' ? HOLD_CSS : ''),
     SKYFX: fx.sky,
     EARTHFX: fx.earth,
     CREW: fx.crew,
@@ -183,7 +272,13 @@ export function sceneSvg(percent, nowMs, activity) {
     CL: String(rest.clouds),
   }
 
-  return TEMPLATE.replace(/__(EY|GA|FXCSS|SKYFX|EARTHFX|CREW|ROVERS|NT|DK|CL|L(\d+))__/g, (_, name, light) =>
-    light === undefined ? fill[name] : String(rest.lights[Number(light)] ?? 0),
+  const svg = TEMPLATE.replace(/__(EY|GA|CSS|SKYFX|EARTHFX|CREW|ROVERS|NT|DK|CL|L(\d+)|T(\d))__/g, (_, name, light, group) =>
+    light !== undefined
+      ? String(rest.lights[Number(light)] ?? 0)
+      : group !== undefined
+        ? String(stars[Number(group) - 1]?.level ?? 1)
+        : fill[name],
   )
+
+  return mode === 'moving' ? svg : stillMarkup(svg)
 }

@@ -10,9 +10,12 @@ import {
   prune,
   reconcile,
   sceneTime,
+  NOVA_LEAD,
   novaClock,
   novaDone,
   novaEndsIn,
+  novaMode,
+  novaNext,
   novaStart,
   setCrew,
   spawnAgent,
@@ -175,64 +178,90 @@ test("a task's finish notice names the task and how it ended", () => {
   expect(taskNotice('hello')).toBe(null)
 })
 
+// A supernova asked for at T0: its shader's timeline starts a second later, at S.
+const S = T0 + NOVA_LEAD
+
 test('a compaction starts the supernova clock; it bursts when compaction finishes and is gone once settled', () => {
   const started = novaStart(emptyActivity(), T0)
 
-  // Collapsing, then the hole waiting: phase 1, with the seconds since compaction started.
-  expect(novaClock(started, T0 + 2000)).toEqual({ phase: 1, ago: 2, since: 0 })
-  expect(novaClock(started, T0 + 60_000)).toEqual({ phase: 1, ago: 60, since: 0 })
+  // In the second before the shader, no shader numbers yet.
+  expect(novaClock(started, T0 + 500)).toBe(null)
+  // Collapsing, then the hole waiting: phase 1, with the seconds since the timeline started.
+  expect(novaClock(started, S + 2000)).toEqual({ phase: 1, ago: 2, since: 0 })
+  expect(novaClock(started, S + 60_000)).toEqual({ phase: 1, ago: 60, since: 0 })
   // Compaction finished: phase 2, with the seconds since the burst began.
-  const done = novaDone(started, T0 + 60_000)
+  const done = novaDone(started, S + 60_000)
 
-  expect(novaClock(done, T0 + 60_300)).toEqual({ phase: 2, ago: 60.3, since: 0.3 })
-  // Settled and gone 13 seconds after the burst.
-  expect(novaClock(done, T0 + 72_900)).not.toBe(null)
-  expect(novaClock(done, T0 + 73_000)).toBe(null)
-  expect(prune(done, T0 + 75_000).nova).toBe(null)
+  expect(novaClock(done, S + 60_300)).toEqual({ phase: 2, ago: 60.3, since: 0.3 })
+  // The shader's part is over 13 seconds after the burst.
+  expect(novaClock(done, S + 72_900)).not.toBe(null)
+  expect(novaClock(done, S + 73_000)).toBe(null)
   expect(novaClock(emptyActivity(), T0)).toBe(null)
+  // The supernova itself leaves once the scene is moving again, a few seconds later.
+  expect(prune(done, S + 74_000).nova).not.toBe(null)
+  expect(prune(done, S + 76_000).nova).toBe(null)
 })
 
-test("the scene's slow loops stand still while a supernova plays, then carry on from there", () => {
+test('around the shader the scene is drawn still: held a second before, still under it, then moving', () => {
+  const done = novaDone(novaStart(emptyActivity(), T0), S + 10_000)
+
+  expect(novaMode(emptyActivity(), T0)).toBe('moving')
+  expect(novaMode(done, T0)).toBe('hold')
+  expect(novaMode(done, S)).toBe('still')
+  expect(novaMode(done, S + 22_900)).toBe('still')
+  expect(novaMode(done, S + 23_000)).toBe('moving')
+  // Redraws come when the shader comes, when it goes, and when the scene moves again.
+  expect(novaNext(done, T0)).toBe(NOVA_LEAD)
+  expect(novaNext(done, S)).toBe(23_000)
+  expect(novaNext(done, S + 23_000)).toBe(2850)
+  expect(novaNext(done, S + 26_000)).toBe(0)
+  expect(novaNext(emptyActivity(), T0)).toBe(null)
+})
+
+test("the scene's slow loops stand still from the request until the scene moves again, then carry on", () => {
   expect(sceneTime(emptyActivity(), T0 + 5000)).toBe(T0 + 5000)
   const started = novaStart(emptyActivity(), T0)
 
-  expect(sceneTime(started, T0 + 5000)).toBe(T0)
-  // Finished 10 s in: the burst settles 23 s in, and until then the scene stands still.
-  const done = novaDone(started, T0 + 10_000)
+  expect(sceneTime(started, T0 + 500)).toBe(T0)
+  expect(sceneTime(started, S + 5000)).toBe(T0)
+  // Finished 10 s in: the shader is over 23 s in, and the scene moves again 2.85 s after that.
+  const done = novaDone(started, S + 10_000)
+  const moves = S + 23_000 + 2850
 
-  expect(sceneTime(done, T0 + 22_000)).toBe(T0)
-  // Over: the scene carries on from where it stood, pruned or not.
-  expect(sceneTime(done, T0 + 23_500)).toBe(T0 + 500)
-  const pruned = prune(done, T0 + 23_500)
+  expect(sceneTime(done, moves - 100)).toBe(T0)
+  // From then the scene carries on from where it stood, pruned or not.
+  expect(sceneTime(done, moves + 500)).toBe(T0 + 500)
+  const pruned = prune(done, moves + 500)
 
   expect(pruned.nova).toBe(null)
-  expect(sceneTime(pruned, T0 + 23_500)).toBe(T0 + 500)
+  expect(sceneTime(pruned, moves + 500)).toBe(T0 + 500)
   // A new supernova keeps the stillness of the last, pruned or not.
-  expect(sceneTime(novaStart(done, T0 + 30_000), T0 + 30_000)).toBe(T0 + 7000)
-  const again = novaDone(novaStart(pruned, T0 + 60_000), T0 + 60_000)
+  expect(sceneTime(novaStart(done, moves + 4000), moves + 4000)).toBe(T0 + 4000)
+  const again = novaStart(pruned, moves + 20_000)
 
-  expect(sceneTime(again, T0 + 70_000)).toBe(T0 + 37_000)
-  expect(sceneTime(prune(again, T0 + 80_000), T0 + 80_000)).toBe(T0 + 38_000)
+  expect(sceneTime(again, moves + 25_000)).toBe(T0 + 20_000)
 })
 
 test('a compaction that finishes during the collapse bursts only once the collapse is over', () => {
-  const done = novaDone(novaStart(emptyActivity(), T0), T0 + 2000)
+  const done = novaDone(novaStart(emptyActivity(), T0), S + 2000)
 
-  expect(novaClock(done, T0 + 3000)).toEqual({ phase: 2, ago: 3, since: 0 })
-  expect(novaClock(done, T0 + 7000)).toEqual({ phase: 2, ago: 7, since: 1 })
+  expect(novaClock(done, S + 3000)).toEqual({ phase: 2, ago: 3, since: 0 })
+  expect(novaClock(done, S + 7000)).toEqual({ phase: 2, ago: 7, since: 1 })
+  // Even one that finishes before the shader comes.
+  expect(novaClock(novaDone(novaStart(emptyActivity(), T0), T0 + 200), S + 7000)).toEqual({ phase: 2, ago: 7, since: 1 })
 })
 
 test('a compaction that never reports finishing still bursts after two minutes', () => {
   const started = novaStart(emptyActivity(), T0)
 
-  expect(novaClock(started, T0 + 119_000)?.phase).toBe(1)
-  expect(novaClock(started, T0 + 121_000)).toEqual({ phase: 2, ago: 121, since: 1 })
+  expect(novaClock(started, S + 119_000)?.phase).toBe(1)
+  expect(novaClock(started, S + 121_000)).toEqual({ phase: 2, ago: 121, since: 1 })
 })
 
 test("the supernova's numbers stay inside the ranges the shader declares", () => {
   const started = novaStart(emptyActivity(), T0)
 
-  for (const act of [started, novaDone(started, T0 + 2000), novaDone(started, T0 + 100_000)]) {
+  for (const act of [started, novaDone(started, S + 2000), novaDone(started, S + 100_000)]) {
     for (let t = T0; t < T0 + 140_000; t += 500) {
       const n = novaClock(act, t)
 
@@ -247,8 +276,8 @@ test("the supernova's numbers stay inside the ranges the shader declares", () =>
 test('the scene draws no supernova of its own: the shader draws it', () => {
   const started = novaStart(emptyActivity(), T0)
 
-  for (const act of [started, novaDone(started, T0 + 10_000)]) {
-    const fx = fxParts(act, T0 + 10_300)
+  for (const act of [started, novaDone(started, S + 10_000)]) {
+    const fx = fxParts(act, S + 10_300)
 
     expect(fx.sky).toBe('')
     expect(/@keyframes n[vwfrh]\{/.test(fx.css)).toBe(false)
@@ -264,14 +293,14 @@ test('no keyframe sets its own stepped timing, which stops Chrome playing the an
   }
 })
 
-test('the supernova knows when it is over, so the theme can redraw without it', () => {
+test('the supernova knows when its shader is over, so the theme can redraw without it', () => {
   const started = novaStart(emptyActivity(), T0)
 
   expect(novaEndsIn(emptyActivity(), T0)).toBe(null)
   // Not yet finished: two minutes for the hole at most, then 13 seconds of burst and spin.
-  expect(novaEndsIn(started, T0)).toBe(133_000)
+  expect(novaEndsIn(started, S)).toBe(133_000)
   // Finished 10 s in: the burst starts then and is gone 13 seconds later.
-  expect(novaEndsIn(novaDone(started, T0 + 10_000), T0 + 10_000)).toBe(13_000)
+  expect(novaEndsIn(novaDone(started, S + 10_000), S + 10_000)).toBe(13_000)
   // Finished during the collapse: the burst waits for the collapse to end at 6 s.
-  expect(novaEndsIn(novaDone(started, T0 + 2000), T0 + 2000)).toBe(17_000)
+  expect(novaEndsIn(novaDone(started, S + 2000), S + 2000)).toBe(17_000)
 })

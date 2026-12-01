@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { cloudCss, earthY, nightCss, nightSpan, sceneSvg, snapPercent } from '../hooks/earth.js'
+import { NOVA_LEAD, emptyActivity, novaStart } from '../hooks/activity.js'
+import { cloudCss, earthY, nightCss, nightSpan, sceneSvg, snapPercent, stillCss, twinkle } from '../hooks/earth.js'
 import { EARTH, FX } from '../hooks/scenes.js'
 
 const BACKDROP = {
@@ -308,11 +309,43 @@ test('at rest every moving part holds where the drawing starts it, so a still co
   const x0 = cloudCss(120_000).match(/0%\{transform:translateX\(([-0-9.]+)px\)/)?.[1]
 
   expect(svg).toContain(`class="cl" opacity=".9" transform="translate(${x0} 0)"`)
-  expect(svg).toContain('class="t1" opacity="1"')
-  expect(svg).toContain('class="t2" opacity="0.44"')
-  expect(svg).toContain('class="t3" opacity="0.26"')
-  expect(svg).toContain('class="t4" opacity="0.49"')
   expect(/__[A-Z0-9]+__/.test(svg)).toBe(false)
+})
+
+test("the stars twinkle from the scene's clock, and rest at the brightness their twinkle starts at", () => {
+  // 120 s in: the 5 s group is at the top of its twinkle, the 7 s group (2.3 s ahead) 3.3 s in,
+  // just before its dimmest.
+  const svg = sceneSvg(20, 120_000)
+  const stars = twinkle(120_000)
+
+  expect(stars.map((t) => t.at)).toEqual([0, 3.3, 8.1, 6.7])
+  expect(stars[0]?.level).toBe(1)
+  expect(stars[1]?.level).toBe(0.2)
+  stars.forEach(({ period, at, level }, i) => {
+    expect(svg).toContain(`class="t${i + 1}" opacity="${level}"`)
+    expect(svg).toContain(`.t${i + 1}{animation:tw ${period}s steps(${period * 10})${at > 0 ? ` -${at}s` : ''} infinite}`)
+  })
+  // Going on: half a second later each group is half a second further in.
+  expect(twinkle(120_500).map((t) => t.at)).toEqual([0.5, 3.8, 8.6, 7.2])
+})
+
+test('the still drawings hold every part where the moving one starts it, with no motion the app would see', () => {
+  const act = novaStart(emptyActivity(), 120_000)
+  const moving = sceneSvg(20, 120_000, act, 'moving')
+  const still = sceneSvg(20, 120_000, act, 'still')
+  const hold = sceneSvg(20, 120_000, act, 'hold')
+  const body = (svg: string) => svg.replace(/<style>.*?<\/style>/s, '')
+
+  // The app counts a scene as moving when its CSS names an animation, a transition or keyframes.
+  expect(/animation|transition|@keyframes/i.test(still)).toBe(false)
+  // The held one still counts as moving, so the app keeps playing it, but looks the same.
+  expect(/animation/.test(hold)).toBe(true)
+  expect(body(hold)).toBe(body(still))
+  // And both are the moving scene with its motion taken out.
+  expect(body(still)).toBe(body(moving).replace(/ style="[^"]*animation[^"]*"/g, ''))
+  expect(stillCss('.a{opacity:.5;animation:x 1s}.b{animation:y 2s}@keyframes x{to{opacity:1}}.c{display:none}')).toBe(
+    '.a{opacity:.5}.c{display:none}',
+  )
 })
 
 test('the night is tilted like the old crescent, and the clouds glide slowly and steadily', () => {
@@ -343,14 +376,21 @@ test('compacting the main conversation sets off the supernova on the GPU; a suba
   await $.session.compact({ trigger: 'auto', agentId: 'sub-1', messages: [{ role: 'user', text: 'hello', toolUses: [] }] } as any)
   expect((await backdrop($)).shader).toBe(null)
 
-  // The main conversation compacts: the shader comes over the scene, compaction already finished.
+  // The main conversation compacts: first the scene is held still for a second, then the shader
+  // comes over it (compaction already finished by then).
   await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'hello', toolUses: [] }] } as any)
+  const held = await backdrop($)
+
+  expect(held.shader).toBe(null)
+  clockNow += NOVA_LEAD
   const during = await backdrop($)
 
   expect(String(during.shader?.module).endsWith('nova.ts')).toBe(true)
   expect(during.shader?.values).toEqual({ phase: 2, ago: 0, since: 0 })
-  // The scene under it is the same scene, with nothing of the supernova in it.
-  expect(during.svg).toBe(before.svg)
+  // The scene under it is the same scene drawn still, with nothing of the supernova in it.
+  expect(/animation|@keyframes/.test(during.svg)).toBe(false)
+  expect(during.svg).toBe(held.svg.replace(/<style>.*?<\/style>/s, '<style></style>'))
+  expect(held.svg.replace(/<style>.*?<\/style>/s, '')).toBe(before.svg.replace(/<style>.*?<\/style>/s, '').replace(/ style="[^"]*animation[^"]*"/g, ''))
 })
 
 test('/earthset nova plays a pretend compaction', async ($, on) => {
@@ -361,6 +401,8 @@ test('/earthset nova plays a pretend compaction', async ($, on) => {
   const reply: any = await $.command.run({ command: 'earthset', args: 'nova' } as any)
 
   expect(String(reply.text)).toContain('supernova')
+  expect((await backdrop($)).shader).toBe(null)
+  clockNow += NOVA_LEAD
   expect((await backdrop($)).shader?.values).toEqual({ phase: 1, ago: 0, since: 0 })
 })
 
@@ -369,6 +411,7 @@ test('while the supernova plays, a redraw that only moves it on keeps the very s
   engine(on, { value: 10 }, [])
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'earthset', args: 'nova' } as any)
+  clockNow += NOVA_LEAD
   const first = await backdrop($)
 
   // Five seconds on, the shader's numbers move and the scene stays as it was drawn.
@@ -377,16 +420,17 @@ test('while the supernova plays, a redraw that only moves it on keeps the very s
 
   expect(later.shader?.values).toEqual({ phase: 1, ago: 5, since: 0 })
   expect(later.svg).toBe(first.svg)
-  // Once it is over the shader goes, and the scene is drawn afresh. Its slow loops stood still
-  // while it played (133 s, as this compaction never reported finishing), so the galaxy carries on
-  // from where it stood: 145 s on, it has turned for 12 s since.
-  clockNow += 140_000
+  // Once it is over the shader goes, and the scene is drawn moving again. Its slow loops stood
+  // still from the request until the app plays the scene again: 1 s, then 133 s (this compaction
+  // never reported finishing), then 2.85 s. So 150 s on, the galaxy has turned for 13.15 s since.
+  clockNow += 144_000
   const after = await backdrop($)
   const angle = (ms: number) => Math.round((((ms / 1000) % 600) / 600) * 36000) / 100
 
   expect(after.shader).toBe(null)
   expect(first.svg).toContain(`rotate(${angle(1_000_000)})`)
-  expect(after.svg).toContain(`rotate(${angle(1_012_000)})`)
+  expect(after.svg).toContain(`rotate(${angle(1_013_150)})`)
+  expect(/@keyframes nt/.test(after.svg)).toBe(true)
 })
 
 test('after /clear, /resume or /branch the theme is set again and Earth follows the new context', async ($, on) => {

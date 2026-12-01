@@ -46,7 +46,18 @@ function novaTimes(nova) {
   return { burst, end: burst + NOVA.settle }
 }
 
-// How long from `now` until the supernova is over and gone, in ms; null when there is none.
+// Around the shader, in ms. The app shows its still frame of the scene while a shader plays, and
+// that frame holds the last drawing it has loaded. So the scene is drawn still a second before the
+// shader comes, and the frame is up to date when it shows. After the shader goes, the app waits
+// 2.5 s before playing the scene again; the scene stays still until then.
+export const NOVA_LEAD = 1000
+const NOVA_TAIL = 2850
+
+// The scene stands still from the request until the tail is over.
+const stillFrom = (nova) => nova.at ?? nova.start
+const stillUntil = (nova) => nova.start + novaTimes(nova).end * 1000 + NOVA_TAIL
+
+// How long from `now` until the supernova's shader is over, in ms; null when there is none.
 export function novaEndsIn(act, now) {
   if (!act.nova) {
     return null
@@ -61,24 +72,60 @@ export function novaStart(act, now) {
   if (nova && (now - nova.start) / 1000 < novaTimes(nova).end) {
     return act
   }
-  return { ...withoutNova(act), nova: { start: now, done: null } }
+  return { ...withoutNova(act, now), nova: { at: now, start: now + NOVA_LEAD, done: null } }
 }
 
 // While a supernova plays, the app shows a still copy of the scene under the shader, so the
-// scene's slow loops (the galaxy's turn, day and night, the clouds) stand still with it. This is
-// their clock: it stops for the length of each supernova and carries on from there afterwards,
-// so nothing jumps when the shader comes or goes. Effects tied to the session (rovers, rockets,
-// shooting stars) keep the real clock.
+// scene's slow loops (the galaxy's turn, day and night, the clouds, the twinkle) stand still with
+// it. This is their clock: it stops for each supernova, from the second before its shader to the
+// moment the app plays the scene again, and carries on from there, so nothing jumps when the
+// shader comes or goes. Effects tied to the session (rovers, rockets, shooting stars) keep the
+// real clock.
 export function sceneTime(act, now) {
   const nova = act.nova
-  const still = nova ? Math.min(Math.max(0, now - nova.start), novaTimes(nova).end * 1000) : 0
+  const still = nova ? Math.min(Math.max(0, now - stillFrom(nova)), stillUntil(nova) - stillFrom(nova)) : 0
 
   return now - (act.paused ?? 0) - still
 }
 
-// A supernova that is over leaves, and the time the scene stood still for it is kept.
-function withoutNova(act) {
-  return act.nova ? { ...act, nova: null, paused: (act.paused ?? 0) + novaTimes(act.nova).end * 1000 } : act
+// A supernova leaves, and the time the scene stood still for it is kept.
+function withoutNova(act, now) {
+  const nova = act.nova
+
+  if (!nova) {
+    return act
+  }
+  const held = Math.max(0, Math.min(now, stillUntil(nova)) - stillFrom(nova))
+
+  return { ...act, nova: null, paused: (act.paused ?? 0) + held }
+}
+
+// How a drawing at `now` shows the scene: 'hold' still, in the second before the shader (the app
+// keeps playing it, so it keeps its frame of the scene up to date); 'still', with no animation at
+// all, under the shader; 'moving' otherwise.
+export function novaMode(act, now) {
+  const nova = act.nova
+
+  if (!nova) {
+    return 'moving'
+  }
+  if (now < nova.start) {
+    return 'hold'
+  }
+  return novaClock(act, now) ? 'still' : 'moving'
+}
+
+// How long from `now` until the next point where the drawing changes for the supernova: the
+// shader comes, it goes, and the scene moves again. Null when there is none.
+export function novaNext(act, now) {
+  const nova = act.nova
+
+  if (!nova) {
+    return null
+  }
+  const next = [nova.start, nova.start + novaTimes(nova).end * 1000, stillUntil(nova)].find((t) => t > now)
+
+  return next === undefined ? 0 : next - now
 }
 
 // Compaction finishes: the hole bursts, once the collapse is complete.
@@ -116,10 +163,10 @@ function isGone(agent, now) {
 }
 
 export function prune(act, now) {
-  const novaOver = Boolean(act.nova) && (now - act.nova.start) / 1000 >= novaTimes(act.nova).end
+  const novaOver = Boolean(act.nova) && now >= stillUntil(act.nova)
 
   return {
-    ...(novaOver ? withoutNova(act) : act),
+    ...(novaOver ? withoutNova(act, now) : act),
     agents: act.agents.filter((a) => !isGone(a, now)),
     rockets: act.rockets.filter((r) => now - r.at < (ROCKETS[r.kind]?.dur ?? 0) * 1000),
     stars: act.stars.filter((s) => now - s.at < STAR_DUR * 1000),
@@ -388,7 +435,7 @@ export function novaClock(act, now) {
   const ago = (now - nova.start) / 1000
   const { burst, end } = novaTimes(nova)
 
-  if (ago >= end) {
+  if (ago < 0 || ago >= end) {
     return null
   }
   const bursting = nova.done != null || ago >= NOVA.holdMax
@@ -405,10 +452,9 @@ export function fxParts(act, now) {
   drawRockets(act, now, out)
   drawCrew(act, now, out)
   drawRovers(act, now, out)
-  // Looping motions take their phase from the clock, so a redraw doesn't make every star flash at once.
+  // Looping motions take their phase from the clock, so a redraw doesn't restart them. (The
+  // twinkle takes its phase from the scene's clock, in hooks/earth.js.)
   out.css +=
-    `.t1{animation-delay:${loopDelay(5, now)}s}.t2{animation-delay:${loopDelay(7, now)}s}` +
-    `.t3{animation-delay:${loopDelay(9, now)}s}.t4{animation-delay:${loopDelay(11, now)}s}` +
     `.lp{animation:lp 2.4s steps(24) ${loopDelay(2.4, now)}s infinite}@keyframes lp{0%,100%{opacity:1}50%{opacity:.3}}` +
     `.bp{animation:bp 2.4s steps(24) ${loopDelay(2.4, now)}s infinite}@keyframes bp{0%,100%{opacity:1}50%{opacity:0}}` +
     `.fl{animation:fl 1.2s steps(12) ${loopDelay(1.2, now)}s infinite}@keyframes fl{0%,100%{opacity:1}50%{opacity:.55}}` +

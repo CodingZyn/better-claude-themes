@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import type { EarthsetActivity } from '../types'
-import { DEMO, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, novaClock, novaDone, novaEndsIn, novaStart, prune, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
+import { DEMO, NOVA_LEAD, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, novaClock, novaDone, novaMode, novaNext, novaStart, prune, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
 import { sceneSvg, snapPercent } from './earth.js'
 import { makeColors } from './make-colors.js'
 import { ALT } from './scenes.js'
@@ -88,26 +88,30 @@ async function changeActivity($: EngineInterface, change: (act: EarthsetActivity
   }
 }
 
-// When the supernova's timeline is over, redraw without it. The app may hold a backdrop still
-// partway through a bright burst, and only a redraw clears what it froze.
+// Redraw at each point where the supernova changes what is drawn: its shader comes a second after
+// the request, goes once the galaxy has settled, and then the scene moves again. The last one
+// clears the supernova away.
 let novaSweep: { cancel: () => void } | undefined
 
 async function sweepNovaLater($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
-  const wait = novaEndsIn(draft ?? (await read($, activity)), now)
+  const wait = novaNext(draft ?? (await read($, activity)), now)
 
   novaSweep?.cancel()
-  novaSweep = wait === null ? undefined : $.clock.after(wait + 250, () => {
+  novaSweep = wait === null ? undefined : $.clock.after(wait + 50, () => {
     novaSweep = undefined
-    void changeActivity($, (act, at) => prune(act, at))
+    void (async () => {
+      await changeActivity($, (act, at) => prune(act, at))
+      $.ui.invalidate('ui.render')
+      await sweepNovaLater($)
+    })()
   })
 }
 
-// The last scene drawn, what it was drawn from, and whether the supernova's shader was over it.
-// While the shader stays, a redraw that only moves the supernova on (compaction finishing) hands
-// back the very same scene, so the app keeps it running and only the shader's numbers change.
-// Adding or taking away the shader draws the scene afresh, from the clock as it is then.
-let lastScene: { key: string; source: string; nova: boolean } | undefined
+// The last scene drawn, and what it was drawn from. While the supernova's shader plays, a redraw
+// that only moves the supernova on (compaction finishing) hands back the very same scene, so the
+// shader keeps running and only its numbers change.
+let lastScene: { key: string; source: string } | undefined
 
 type LiveAgent = { id: string; kind: string; taskStatus: string }
 
@@ -330,7 +334,7 @@ export const register: Register = on => {
     if (arg === 'nova') {
       await changeActivity($, (act, now) => novaStart(act, now))
       await sweepNovaLater($)
-      $.clock.after(10_000, () => {
+      $.clock.after(NOVA_LEAD + 10_000, () => {
         void changeActivity($, (act, now) => novaDone(act, now)).then(() => sweepNovaLater($))
       })
 
@@ -369,7 +373,8 @@ export const register: Register = on => {
   // It redraws only when a value it reads changes: after a request moves Earth, or a command.
   // While the context window compacts, the scene is wrapped in a shader that draws the supernova
   // over it on the GPU (hooks/nova.ts); with reduced motion, or if the app has stopped shaders,
-  // the scene shows as it is.
+  // the scene shows as it is. Around the shader the scene is drawn still (novaMode), as the app
+  // shows it still then.
   on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
     if (e.props.plugin !== $.plugin.name || e.props.scene !== SCENE_NAME) {
       return next(e)
@@ -382,12 +387,12 @@ export const register: Register = on => {
     const percent = pin >= 0 ? pin : await read($, live)
     const act = await read($, activity)
     const now = await $.clock.now()
-    const nova = novaClock(act, now)
-    const key = JSON.stringify([percent, { ...act, nova: null }])
-    const same = nova !== null && lastScene?.nova === true && lastScene.key === key
-    const source = same && lastScene ? lastScene.source : sceneSvg(percent, now, act)
+    const mode = novaMode(act, now)
+    const nova = mode === 'still' ? novaClock(act, now) : null
+    const key = JSON.stringify([percent, { ...act, nova: null }, mode])
+    const source = mode === 'still' && lastScene?.key === key ? lastScene.source : sceneSvg(percent, now, act, mode)
 
-    lastScene = { key, source, nova: nova !== null }
+    lastScene = { key, source }
     const scene = <Svg source={source} alt={ALT} />
 
     if (!nova) {

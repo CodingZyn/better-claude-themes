@@ -18,6 +18,12 @@ export declare function addRocket(act: EarthsetActivity, kind: 'commit' | 'push'
 export declare function addStar(act: EarthsetActivity, now: number): EarthsetActivity
 /** What the supernova shader needs for a drawing at `now`, or null when there is none to draw. */
 export declare function novaClock(act: EarthsetActivity, now: number): { phase: 1 | 2; ago: number; since: number } | null
+/** How long, in ms, the scene is drawn still before the supernova's shader comes. */
+export declare const NOVA_LEAD: number
+/** How a drawing at `now` shows the scene around a supernova. */
+export declare function novaMode(act: EarthsetActivity, now: number): 'moving' | 'hold' | 'still'
+/** How long from `now` until the drawing next changes for the supernova, in ms; null when none. */
+export declare function novaNext(act: EarthsetActivity, now: number): number | null
 /** The clock for the scene's slow loops: it stands still while a supernova plays. Epoch ms. */
 export declare function sceneTime(act: EarthsetActivity, now: number): number
 /** How long from `now` until the supernova is over, in ms; null when there is none. */

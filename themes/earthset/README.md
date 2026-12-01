@@ -45,7 +45,7 @@ Every effect glides slowly in small steps on a 0.1-second tick. The backdrop red
 
 ## Motion
 
-- **Stars:** most stars fade down and back up, in four groups of 5, 7, 9 and 11 seconds.
+- **Stars:** most stars fade down and back up, in four groups of 5, 7, 9 and 11 seconds, each taking its place in the twinkle from the scene's clock, so a redraw never restarts it.
 - **Day and night on Earth:** every 8 minutes the sun goes round once. Night creeps in from the lower left along the true day/night line, tilted as if the sun shines from the upper right, with a soft dusk edge; it covers the whole Earth, then draws back off the upper right. City lights fade on as night reaches them and off as day returns. Set `NIGHT_CYCLE` and `NIGHT_TILT` in `tools/build_scenes.py` to change its length and angle.
 - **Clouds:** they glide steadily across the Earth, a tiny step every 0.1 seconds, a full lap every 15 minutes (`CLOUD_CYCLE`). Night darkens them too.
 - **Galaxy:** one full turn every 10 minutes, gliding in a tiny step every 0.1 seconds. Set `GALAXY_TURN` in `tools/build_scenes.py` and `hooks/earth.js` to change it.
@@ -57,7 +57,11 @@ Every effect glides slowly in small steps on a 0.1-second tick. The backdrop red
 
 While the context window compacts, the theme wraps the scene in a shader, `hooks/nova.ts`, which the app runs on the graphics card. The shader reads the scene's own picture and redraws the galaxy's patch of sky through a shrink and a swirl, so the galaxy's stars and slow turn carry on inside it; it adds the dark hole, the flash and the shock ring on top. It keeps its own time from the moment it starts, so a redraw while it plays (compaction finishing) changes only its numbers, and the scene under it is handed back unchanged. Once the galaxy has settled the shader draws nothing, and the theme takes it away.
 
-- **A still scene while it plays:** under a shader the app shows a still copy of the scene, with none of its animation. So the scene's plain markup holds every moving part where it is at the moment of drawing (the night and dusk, each city light, the clouds, the twinkling stars, the galaxy's angle), and the copy looks just like the moving scene. The scene's slow loops (the galaxy's turn, day and night, the clouds) stand still for the length of the supernova and carry on from where they stood afterwards, so nothing jumps when the shader comes or goes.
+- **A still scene while it plays:** while a shader plays, the app stops playing the scene and shows its own still frame of it, with every animation taken out, and the shader's still copy over that. So:
+  - The scene's plain markup holds every moving part where it is at the moment of drawing (the night and dusk, each city light, the clouds, each star group's brightness, the galaxy's angle), and a still copy looks just like the moving scene.
+  - The scene is drawn still a second before the shader comes. The app keeps playing that drawing, so its still frame is up to date when the shader takes over; otherwise the frame would show the last drawing it had, from whenever that was.
+  - Under the shader the scene has no animation at all, so the app copies it once, at full sharpness.
+  - The scene's slow loops (the galaxy's turn, day and night, the clouds, the twinkle) stand still from that second until the app plays the scene again, 2.5 s after the shader goes, and carry on from where they stood. Nothing jumps as the shader comes or goes.
 
 - **Cost:** `claude plugin validate` reports that it runs on any GPU, at 30 frames a second, about 10 ms a frame on a weak GPU, and only while a supernova plays.
 - **When it doesn't show:** under reduced motion, on an app that plays no shaders, or after the app has stopped a shader for flashing or running slowly (it then turns shaders off for up to 5 minutes). The scene shows as it is.

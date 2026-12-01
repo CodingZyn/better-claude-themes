@@ -17,6 +17,7 @@ are copied.
 import json
 import math
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -249,27 +250,20 @@ ALT = ("An astronaut and a small green alien sit side by side on a rock on the m
 
 GALAXY_TURN = 600  # seconds for one full turn of the galaxy (keep hooks/earth.js the same)
 
-# The four twinkling star groups: each one's period and how far into it a drawing starts, in seconds.
+# The four twinkling star groups: each one's period and how far apart their phases sit, in
+# seconds. The hooks module starts each from the scene's clock and writes its resting brightness.
 TWINKLE = [(5, 0), (7, 2.3), (9, 5.1), (11, 7.7)]
 
-
-def twinkle_rest(period, lead):
-    """A group's opacity where its twinkle starts (1, down to .15 halfway, back to 1), on its
-    0.1 s steps: the plain markup holds this, so a still copy of the scene matches the moving one."""
-    k = math.floor(lead / period * period * 10 + 1e-9) / (period * 10)
-    return round(1 - 0.85 * k / 0.5 if k <= 0.5 else 0.15 + 0.85 * (k - 0.5) / 0.5, 2)
-
-CSS = (
-    "<style>"
-    # Every motion steps on a shared 0.1 s tick: smooth to the eye, at most ten repaints a second.
-    # No @media rule but reduced motion, and no shape-rendering: either can freeze a desktop backdrop.
-    + "".join(f".t{g}{{animation:tw {period}s steps({period * 10}){f' -{lead}s' if lead else ''} infinite}}"
-              for g, (period, lead) in enumerate(TWINKLE, 1)) +
+# The scene's own motion. The hooks module fills the whole <style> (__CSS__): this, the twinkle,
+# day and night, the clouds and the session's effects for a moving drawing, and none of it for the
+# still drawing the supernova's shader plays over.
+# Every motion steps on a shared 0.1 s tick: smooth to the eye, at most ten repaints a second.
+# No @media rule but reduced motion, and no shape-rendering: either can freeze a desktop backdrop.
+MOTION_CSS = (
     "@keyframes tw{0%,100%{opacity:1}50%{opacity:.15}}"
     f".spin{{animation:sp {GALAXY_TURN}s steps({GALAXY_TURN * 10}) infinite}}"
     "@keyframes sp{to{transform:rotate(360deg)}}"
     "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
-    "</style>"
 )
 
 SKY_DEFS = (
@@ -294,7 +288,7 @@ EARTH_OPEN = f'<g class="ew"><g transform="translate({EARTH_X} __EY__)">'
 # ---------------------------------------------------------------- pixel style
 
 def pixel_scene():
-    out = [HEAD, "<defs>", SKY_DEFS, GCORE_DEF, "</defs>", CSS.replace("</style>", "__FXCSS__</style>"),
+    out = [HEAD, "<defs>", SKY_DEFS, GCORE_DEF, "</defs>", "<style>__CSS__</style>",
            f'<rect width="{W}" height="{H}" fill="url(#sky)"/>']
 
     # stars, by twinkle group
@@ -312,7 +306,7 @@ def pixel_scene():
             cells[(cx, cy)] = "#6a7298"
     out.append(f'<g>{grid_paths(groups[0])}</g>')
     for g in range(1, 5):
-        out.append(f'<g class="t{g}" opacity="{twinkle_rest(*TWINKLE[g - 1]):g}">{grid_paths(groups[g])}</g>')
+        out.append(f'<g class="t{g}" opacity="__T{g}__">{grid_paths(groups[g])}</g>')
 
     # galaxy: snapped squares in the disc's own plane
     gal, core = {}, {}
@@ -797,6 +791,8 @@ def fx_data():
         "astroPack": astro_pack_light(),
         "earthNight": EARTH_NIGHT,
         "galaxy": [GAL_X, GAL_Y],
+        "twinkle": TWINKLE,
+        "motionCss": MOTION_CSS,
     }
 
 
@@ -836,8 +832,9 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         for pct in (0, 35, 70, 85, 100):
             y = snap(earth_y(pct))
-            blank = svg
-            for token in ("__FXCSS__", "__SKYFX__", "__EARTHFX__", "__CREW__", "__ROVERS__"):
+            blank = re.sub(r"__T\d__", "1", re.sub(r"__L\d+__", "0", svg.replace("__CSS__", MOTION_CSS)))
+            blank = blank.replace("__NT__", "scale(0 1)").replace("__DK__", "scale(0 1)").replace("__CL__", "0")
+            for token in ("__SKYFX__", "__EARTHFX__", "__CREW__", "__ROVERS__"):
                 blank = blank.replace(token, "")
             (out / f"pixel-{pct}.svg").write_text(blank.replace("__EY__", num(y)).replace("__GA__", "0"))
         print(f"previews in {out}", file=sys.stderr)
