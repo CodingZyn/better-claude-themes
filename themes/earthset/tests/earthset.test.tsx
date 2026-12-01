@@ -13,7 +13,13 @@ const BACKDROP = {
 } as const
 
 // Stands in for the engine beneath the mod: each `$` call it makes is answered here.
-function engine(on: any, percent: { value: number | undefined; tokens?: number; limits?: { kind: string; percentUsed: number }[] }, themes: unknown[]) {
+// `tokens` set to undefined is the app with no reading, as just after a compaction; `estimate` is
+// then what its own count of the window comes to. `compact` runs while /compact does.
+function engine(
+  on: any,
+  percent: { value: number | undefined; tokens?: number; estimate?: number; limits?: { kind: string; percentUsed: number }[]; compact?: () => void },
+  themes: unknown[],
+) {
   clockNow = 1_000_000
   on('command.register', () => ({ value: { command: 'earthset' } }))
   on('store.get', () => ({ value: undefined }))
@@ -31,14 +37,34 @@ function engine(on: any, percent: { value: number | undefined; tokens?: number; 
     throw new Error(`unexpected toast: ${JSON.stringify(e)}`)
   })
   on('clock.now', () => ({ value: clockNow }))
-  on('session.usage', () => ({
-    value: { startedAt: 0, context: { tokens: percent.tokens ?? 1, window: 200000, percent: percent.value }, rateLimits: percent.limits ?? [], cost: {} },
-  }))
+  on('session.usage', (_: unknown, e: any) => {
+    const tokens = 'tokens' in percent ? percent.tokens : 1
+    const breakdown =
+      e?.breakdown && percent.estimate !== undefined
+        ? {
+            categories: [
+              { name: 'System prompt', tokens: percent.estimate / 2, kind: 'used' },
+              { name: 'Messages', tokens: percent.estimate / 2, kind: 'used' },
+              { name: 'Free space', tokens: 120_000, kind: 'free' },
+              { name: 'Autocompact buffer', tokens: 33_000, kind: 'buffer' },
+            ],
+          }
+        : undefined
+
+    return { value: { startedAt: 0, context: { tokens, window: 200000, percent: percent.value, breakdown }, rateLimits: percent.limits ?? [], cost: {} } }
+  })
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('classic.SessionStart', () => ({}))
   on('turn.complete', () => ({ text: '' }))
   on('turn.start', (_: unknown, e: any) => ({ turnId: e.turnId }))
-  on('command.run', () => ({ text: '' }))
+  on('command.run', (_: unknown, e: any) => {
+    if (e.command === 'compact') {
+      percent.compact?.()
+
+      return { text: 'Compacted' }
+    }
+    return { text: '' }
+  })
   on('agent.list', () => ({ value: agents }))
   on('agent.spawn', () => ({ model: 'test-model', agentId: 'agent-1' }))
   on('prompt.submit', (_: unknown, e: any) => ({ text: e.text }))
@@ -521,6 +547,89 @@ test('a precompute compacts nothing yet, so it sets off nothing and leaves the b
   await $.turn.complete(REPLY)
   clockNow += NOVA_LEAD
   expect((await backdrop($)).shader?.values).toEqual({ phase: 2, ago: 0, since: 0 })
+})
+
+test('/compact collapses the galaxy as it starts and bursts it as it finishes; then Earth rises, once', async ($, on) => {
+  // As under an organization's security default: session.compact never reaches the theme, but
+  // /compact does. It takes 20 seconds, and leaves the app with no reading of the window.
+  agents = []
+  const usage: Parameters<typeof engine>[1] = { value: 80, tokens: 160_000 }
+
+  engine(on, usage, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.complete(REPLY)
+  const low = earthIn(await drawn($))
+
+  usage.compact = () => {
+    clockNow += 20_000
+    usage.value = undefined
+    usage.tokens = undefined
+    usage.estimate = 40_000
+  }
+  const reply: any = await $.command.run({ command: 'compact', args: '' } as any)
+
+  expect(reply.text).toBe('Compacted')
+  // The collapse began a second after /compact did, and the burst comes as it finishes.
+  expect((await backdrop($)).shader?.values).toEqual({ phase: 2, ago: 19, since: 0 })
+  // Earth holds still under the supernova, then rises to where the estimate (20 %) puts it.
+  expect(earthIn((await backdrop($)).svg)).toBe(low)
+  clockNow += 90_000
+  const risen = await backdrop($)
+
+  expect(risen.shader).toBe(null)
+  expect(earthIn(risen.svg)).toBe(earthTarget(20))
+  // The reply after shows the window fallen: no second supernova, and Earth stays put.
+  usage.value = 21
+  usage.tokens = 42_000
+  await $.turn.complete(REPLY)
+  expect(/hold-still/.test((await backdrop($)).svg)).toBe(false)
+  clockNow += NOVA_LEAD
+  const after = await backdrop($)
+
+  expect(after.shader).toBe(null)
+  expect(earthIn(after.svg)).toBe(earthTarget(20))
+})
+
+test('a /compact that compacts nothing still plays, and leaves the backup watching', async ($, on) => {
+  agents = []
+  const usage: Parameters<typeof engine>[1] = { value: 80, tokens: 160_000 }
+
+  engine(on, usage, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.complete(REPLY)
+  usage.compact = () => {
+    clockNow += 3_000
+  }
+  await $.command.run({ command: 'compact', args: '' } as any)
+  clockNow += NOVA_LEAD
+  expect((await backdrop($)).shader?.values.phase).toBe(2)
+  // A minute on, a fall the theme never heard of is still caught.
+  clockNow += 60_000
+  usage.value = 15
+  usage.tokens = 30_000
+  await $.turn.complete(REPLY)
+  clockNow += NOVA_LEAD
+  expect((await backdrop($)).shader?.values).toEqual({ phase: 2, ago: 0, since: 0 })
+})
+
+test('a reload of the code mid-glide carries Earth on from where it is', async ($, on) => {
+  agents = []
+  const usage: Parameters<typeof engine>[1] = { value: 10, tokens: 20_000 }
+
+  engine(on, usage, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  usage.value = 70
+  usage.tokens = 140_000
+  await $.turn.complete(REPLY)
+  clockNow += 2_000
+  const before = await drawn($)
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const reloaded = await drawn($)
+
+  expect(reloaded).toBe(before)
+  expect(reloaded.includes('@keyframes em')).toBe(true)
+  expect(earthIn(reloaded) === earthTarget(70)).toBe(false)
 })
 
 // The gauge's fill: how many of its 12 cells, and its color.

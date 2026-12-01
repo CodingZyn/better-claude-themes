@@ -174,6 +174,30 @@ async function watchForCompaction($: EngineInterface, tokens: number | undefined
   }
 }
 
+// A compaction just finished: the app has no reading of the context window until the next reply,
+// so Earth goes where the app's own estimate of the emptied window puts it (the count /context
+// makes, which sends nothing). The scene stands still for the supernova, so Earth starts rising as
+// the scene moves again, and the next reply's reading corrects it. With a reading still there,
+// nothing was compacted: false.
+async function placeAfterCompaction($: EngineInterface): Promise<boolean> {
+  const { context } = await $.session.usage({ breakdown: 'summary' })
+
+  if (context.tokens !== undefined) {
+    return false
+  }
+  const used = (context.breakdown?.categories ?? []).filter((row) => row.kind === 'used').reduce((sum, row) => sum + row.tokens, 0)
+
+  if (used > 0 && context.window > 0) {
+    const next = snapPercent((100 * used) / context.window)
+
+    if ((await read($, live)) !== next) {
+      await update($, live, () => next)
+    }
+    await placeEarth($, true)
+  }
+  return true
+}
+
 // Activity changes redraw at once. They are rare: an agent starting or ending, a rocket, a star,
 // the crew starting or stopping. A subagent's tool calls change nothing on screen.
 let draft: EarthsetActivity | undefined
@@ -249,12 +273,17 @@ export const register: Register = on => {
     })
     // An earlier version kept a style choice here; there is one style now.
     await $.store.delete('style')
-    await refresh($, false)
+    // A new session puts Earth straight where it belongs; a reload of this code, which keeps
+    // Earth's place, glides it on from there.
+    await refresh($, (await read($, earth)) !== null)
     // A reload starts the module over: rovers whose agents are gone leave, and nobody is busy yet.
     draft = undefined
     const live = await liveAgents($)
 
     await changeActivity($, (act, now) => reconcile(setCrew(act, 'idle'), live, now))
+    // A reload ends the old code's timers, so a supernova or a glide under way gets its redraws again.
+    await sweepNovaLater($)
+    await sweepEarthLater($)
 
     if (await isOn($)) {
       await applyLook($)
@@ -282,6 +311,25 @@ export const register: Register = on => {
       await sweepNovaLater($)
     }
   })
+
+  // /compact, typed: the same supernova, around the command itself, which reaches the theme even
+  // where the compaction hook above doesn't. The galaxy starts collapsing as /compact starts and
+  // bursts as it finishes; then Earth rises to where the emptied window puts it. A /compact that
+  // compacts nothing leaves the backup watching for the next fall.
+  on('command.run', { command: 'compact' }, async ($, e, next) => {
+    await update($, watch, (w) => ({ ...w, covered: true }))
+    await changeActivity($, (act, now) => novaStart(act, now))
+    await sweepNovaLater($)
+    try {
+      return await next(e)
+    } finally {
+      await changeActivity($, (act, now) => novaDone(act, now))
+      await sweepNovaLater($)
+      if (!(await placeAfterCompaction($))) {
+        await update($, watch, (w) => ({ ...w, covered: false }))
+      }
+    }
+  }).catch(($, e, next) => next(e)) // the theme failing never stops /compact
 
   // A subagent starts, in the background or not: its white rover rolls in and parks, or waits
   // for a free lane. A finished subagent that Claude wakes again (SendMessage) is the same agent
