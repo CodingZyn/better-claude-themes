@@ -36,7 +36,7 @@ export function emptyActivity() {
 
 // The supernova's timing, in seconds: the collapse, the longest the hole waits for compaction to
 // finish, and the burst and settling after.
-const NOVA = { collapse: 6, holdMax: 120, settle: 10 }
+const NOVA = { collapse: 6, holdMax: 120, settle: 19 }
 
 // When the burst starts and the whole thing ends, in seconds after compaction started.
 function novaTimes(nova) {
@@ -421,10 +421,11 @@ function drawNova(act, now, out) {
   }
   const C = NOVA.collapse
   // The swirl: one eased turn as the galaxy spirals in, slow at both ends; then, as it bursts back
-  // out, one more turn that starts briskly (about 64 degrees a second) and slows to a stop over
-  // nine seconds. Two whole turns in all, so the galaxy hands back to its own slow spin without a jump.
+  // out, one more turn that starts briskly (about 60 degrees a second) and slows over eighteen
+  // seconds, its speed fading gradually into the galaxy's own slow spin rather than stopping. Two
+  // whole turns in all, so the galaxy hands back to that spin without a jump.
   const scale = [[0, C, (k) => 1 - 0.97 * easeIn(k)], [C, B, 0.03], [B, B + 7, (k) => 0.03 + 1.01 * easeOut(k)], [B + 7, B + 9.5, (k) => 1.04 - 0.04 * smooth(k)], [B + 9.5, 1e9, 1]]
-  const swirl = [[0, C, (k) => 360 * smooth(k)], [C, B, 360], [B, B + 9, (k) => 360 + 360 * (1 - (1 - k) ** 1.6)], [B + 9, 1e9, 720]]
+  const swirl = [[0, C, (k) => 360 * smooth(k)], [C, B, 360], [B, B + 18, (k) => 360 + 360 * (1 - (1 - k) ** 3)], [B + 18, 1e9, 720]]
   const hole = [[0, C / 2, 0], [C / 2, C, (k) => smooth(k)], [C, B, 1], [B, B + 1.2, (k) => 1 - smooth(k)], [B + 1.2, 1e9, 0]]
   const holeSize = [[0, C / 2, 0.6], [C / 2, C, (k) => 0.6 + 0.4 * smooth(k)], [C, 1e9, 1]]
   const flash = [[0, B, 0], [B, B + 1, (k) => 0.85 * smooth(k)], [B + 1, B + 4, (k) => 0.85 * (1 - smooth(k))], [B + 4, 1e9, 0]]
