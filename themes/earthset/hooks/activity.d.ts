@@ -16,6 +16,8 @@ export declare function reconcile(
 ): EarthsetActivity
 export declare function addRocket(act: EarthsetActivity, kind: 'commit' | 'push', now: number): EarthsetActivity
 export declare function addStar(act: EarthsetActivity, now: number): EarthsetActivity
+/** What the supernova shader needs for a drawing at `now`, or null when there is none to draw. */
+export declare function novaClock(act: EarthsetActivity, now: number): { phase: 1 | 2; ago: number; since: number } | null
 /** How long from `now` until the supernova is over, in ms; null when there is none. */
 export declare function novaEndsIn(act: EarthsetActivity, now: number): number | null
 /** Compaction starts: the galaxy begins to collapse. */

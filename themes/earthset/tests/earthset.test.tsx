@@ -12,6 +12,7 @@ const BACKDROP = {
 
 // Stands in for the engine beneath the mod: each `$` call it makes is answered here.
 function engine(on: any, percent: { value: number | undefined }, themes: unknown[]) {
+  clockNow = 1_000_000
   on('command.register', () => ({ value: { command: 'earthset' } }))
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: undefined }))
@@ -27,7 +28,7 @@ function engine(on: any, percent: { value: number | undefined }, themes: unknown
   on('ui.toast', (_: unknown, e: unknown) => {
     throw new Error(`unexpected toast: ${JSON.stringify(e)}`)
   })
-  on('clock.now', () => ({ value: 1_000_000 }))
+  on('clock.now', () => ({ value: clockNow }))
   on('session.usage', () => ({
     value: { startedAt: 0, context: { tokens: 1, window: 200000, percent: percent.value }, rateLimits: {}, cost: {} },
   }))
@@ -45,6 +46,8 @@ function engine(on: any, percent: { value: number | undefined }, themes: unknown
 
 // The subagents the engine lists, as each test sets them.
 let agents: { id: string; kind: string; taskStatus: string }[] = []
+// The time the engine's clock reads, as each test sets it.
+let clockNow = 1_000_000
 
 async function drawn($: any): Promise<string> {
   const ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
@@ -52,6 +55,16 @@ async function drawn($: any): Promise<string> {
 
   await ui.unmount()
   return String(svg?.props?.source)
+}
+
+// The backdrop as drawn: the scene, and the supernova's shader over it if there is one.
+async function backdrop($: any): Promise<{ svg: string; shader: { module: string; values: Record<string, number> } | null }> {
+  const ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
+  const svg: any = await ui.find({ type: 'Svg' })
+  const shader: any = await ui.find({ type: 'Shader' })
+
+  await ui.unmount()
+  return { svg: String(svg?.props?.source), shader: shader?.props ?? null }
 }
 
 function earthIn(svg: string): number {
@@ -289,20 +302,25 @@ test('the night is tilted like the old crescent, and the clouds glide slowly and
   expect(period / (cycle * 10)).toBeLessThan(EARTH.pixel / 50)
 })
 
-test('compacting the main conversation sets off the supernova; a subagent compacting does not', async ($, on) => {
+test('compacting the main conversation sets off the supernova on the GPU; a subagent compacting does not', async ($, on) => {
   agents = []
   engine(on, { value: 10 }, [])
   on('session.compact', (_: unknown, e: any) => ({ messages: e.messages }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const before = await backdrop($)
 
+  expect(before.shader).toBe(null)
   await $.session.compact({ trigger: 'auto', agentId: 'sub-1', messages: [{ role: 'user', text: 'hello', toolUses: [] }] } as any)
-  expect((await drawn($)).includes('fill="#020208"')).toBe(false)
+  expect((await backdrop($)).shader).toBe(null)
 
+  // The main conversation compacts: the shader comes over the scene, compaction already finished.
   await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'hello', toolUses: [] }] } as any)
-  const svg = await drawn($)
+  const during = await backdrop($)
 
-  expect(svg).toContain('fill="#020208"')
-  expect(svg).toMatch(/\.nv\{[^}]*animation:nv/)
+  expect(String(during.shader?.module).endsWith('nova.ts')).toBe(true)
+  expect(during.shader?.values).toEqual({ phase: 2, ago: 0, since: 0 })
+  // The scene under it is the same scene, with nothing of the supernova in it.
+  expect(during.svg).toBe(before.svg)
 })
 
 test('/earthset nova plays a pretend compaction', async ($, on) => {
@@ -313,7 +331,28 @@ test('/earthset nova plays a pretend compaction', async ($, on) => {
   const reply: any = await $.command.run({ command: 'earthset', args: 'nova' } as any)
 
   expect(String(reply.text)).toContain('supernova')
-  expect(await drawn($)).toMatch(/\.nv\{[^}]*animation:nv/)
+  expect((await backdrop($)).shader?.values).toEqual({ phase: 1, ago: 0, since: 0 })
+})
+
+test('while the supernova plays, a redraw that only moves it on keeps the very same scene', async ($, on) => {
+  agents = []
+  engine(on, { value: 10 }, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'earthset', args: 'nova' } as any)
+  const first = await backdrop($)
+
+  // Five seconds on, the shader's numbers move and the scene stays as it was drawn.
+  clockNow += 5000
+  const later = await backdrop($)
+
+  expect(later.shader?.values).toEqual({ phase: 1, ago: 5, since: 0 })
+  expect(later.svg).toBe(first.svg)
+  // Once it is over the shader goes, and the scene is drawn afresh from the clock as it is then.
+  clockNow += 140_000
+  const after = await backdrop($)
+
+  expect(after.shader).toBe(null)
+  expect(after.svg === first.svg).toBe(false)
 })
 
 test('after /clear, /resume or /branch the theme is set again and Earth follows the new context', async ($, on) => {

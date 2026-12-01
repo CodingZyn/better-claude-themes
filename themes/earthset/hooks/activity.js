@@ -8,9 +8,9 @@
 // - a slow shooting star for each message you send;
 // - the crew: the red light on the astronaut's backpack pulses while Claude works, and the
 //   alien turns to you and waves while Claude waits on your answer;
-// - a supernova when the context window compacts: the galaxy collapses, spinning faster, into a
-//   dark hole that waits while compaction runs, then bursts out in one bright flash and a shock
-//   ring and settles back into its slow turn.
+// - a supernova when the context window compacts (its state here; hooks/nova.ts draws it on the GPU):
+//   the galaxy spirals into a dark hole that waits while compaction runs, then bursts out in one
+//   bright flash and a shock ring and settles back into its slow turn.
 // The hooks module keeps the state and calls these. Every one-shot motion is drawn from where
 // it is at the moment of drawing, over what is left of it, so a redraw can never send anything
 // back; every step lands on a 0.1 s tick.
@@ -359,138 +359,30 @@ function drawCrew(act, now, out) {
   }
 }
 
-const easeIn = (k) => k * k
-// Gentle on purpose: the app holds a backdrop still if it flashes or sweeps too fast, so the burst
-// spreads its change over seconds rather than packing it into the first one.
-const easeOut = (k) => 1 - (1 - k) ** 2
-
-// A value made of phases [from, to, value or fn(0..1)] over seconds since compaction started.
-function phaseAt(phases, t) {
-  for (const [a, b, f] of phases) {
-    if (t >= a && t < b) {
-      return typeof f === 'function' ? f((t - a) / (b - a)) : f
-    }
-  }
-  const last = phases[phases.length - 1][2]
-
-  return typeof last === 'function' ? last(1) : last
-}
-
-// One animation of `phases` from `t0` to `t1` (seconds since compaction started): keyframes at
-// each phase's ends and through its curves, the whole run stepping every 0.1 s. (A timing
-// function inside the keyframes stops Chrome from playing the animation at all, so there is one
-// for the whole run.)
-function novaTrack(name, phases, t0, t1, css) {
-  let times = [t0, t1]
-
-  for (const [a, b, f] of phases) {
-    const lo = Math.max(a, t0)
-    const hi = Math.min(b, t1)
-
-    if (hi <= lo) {
-      continue
-    }
-    const n = typeof f === 'function' ? Math.min(16, Math.max(2, Math.ceil((hi - lo) / 0.4))) : 1
-
-    for (let i = 0; i <= n; i++) {
-      times.push(lo + ((hi - lo) * i) / n)
-    }
-  }
-  times = [...new Set(times.map((t) => Math.round(t * 100) / 100))].sort((p, q) => p - q)
-  const span = t1 - t0
-  const frames = times.map((t) => `${Math.round(((t - t0) / span) * 10000) / 100}%{${css(phaseAt(phases, t))}}`)
-
-  return {
-    css: `@keyframes ${name}{${frames.join('')}}`,
-    run: `animation:${name} ${r1(span)}s steps(${Math.max(1, Math.round(span / 0.1))}) 1 forwards`,
-  }
-}
-
-function drawNova(act, now, out) {
+// The supernova is drawn on the GPU by hooks/nova.ts. What it needs from a drawing: the phase (1
+// while compacting, 2 once finished), seconds since compaction started, and seconds since the burst.
+export function novaClock(act, now) {
   const nova = act.nova
 
   if (!nova) {
-    return
+    return null
   }
-  const t = (now - nova.start) / 1000
-  const { burst: B, end } = novaTimes(nova)
-  // The whole timeline is drawn: until compaction finishes, the burst is set for the latest it
-  // can be, and the finish redraws it sooner.
-  const until = end
+  const ago = (now - nova.start) / 1000
+  const { burst, end } = novaTimes(nova)
 
-  if (until - t < 0.1) {
-    return
+  if (ago >= end) {
+    return null
   }
-  const C = NOVA.collapse
-  // The swirl: one eased turn as the galaxy spirals in, slow at both ends; then, as it bursts back
-  // out, one more turn that starts briskly (about 63 degrees a second), is mostly done in nine
-  // seconds, and brakes evenly to rest by twelve rather than stopping short. Two whole turns in
-  // all, so the galaxy hands back to its own slow spin without a jump.
-  const scale = [[0, C, (k) => 1 - 0.97 * easeIn(k)], [C, B, 0.03], [B, B + 7, (k) => 0.03 + 1.01 * easeOut(k)], [B + 7, B + 9.5, (k) => 1.04 - 0.04 * smooth(k)], [B + 9.5, 1e9, 1]]
-  const swirl = [[0, C, (k) => 360 * smooth(k)], [C, B, 360], [B, B + 12, (k) => 360 + 360 * (1 - (1 - k) ** 2.1)], [B + 12, 1e9, 720]]
-  const hole = [[0, C / 2, 0], [C / 2, C, (k) => smooth(k)], [C, B, 1], [B, B + 1.2, (k) => 1 - smooth(k)], [B + 1.2, 1e9, 0]]
-  const holeSize = [[0, C / 2, 0.6], [C / 2, C, (k) => 0.6 + 0.4 * smooth(k)], [C, 1e9, 1]]
-  const flash = [[0, B, 0], [B, B + 1, (k) => 0.85 * smooth(k)], [B + 1, B + 4, (k) => 0.85 * (1 - smooth(k))], [B + 4, 1e9, 0]]
-  const flashSize = [[0, B, 0.5], [B, B + 4, (k) => 0.5 + 6.5 * easeOut(k)], [B + 4, 1e9, 7]]
-  const ring = [[0, B, 0], [B, B + 0.6, (k) => 0.75 * smooth(k)], [B + 0.6, B + 6, (k) => 0.75 * (1 - k)], [B + 6, 1e9, 0]]
-  // The shock ring starts as almost a point at the hole's centre (radius 2) and races out from there.
-  const ringSize = [[0, B, 0.05], [B, B + 6, (k) => 0.05 + 15.45 * easeOut(k)], [B + 6, 1e9, 15.5]]
-  const tracks = [
-    ['nv', '.nv', scale, (v) => `transform:scale(${r1(v * 1000) / 1000})`],
-    ['nw', '.sw', swirl, (v) => `transform:rotate(${r1(v)}deg)`],
-  ]
+  const bursting = nova.done != null || ago >= NOVA.holdMax
+  const r2 = (n) => Math.round(n * 100) / 100
 
-  // When the app swaps this drawing for the next, it can show this one for a moment still, with
-  // its animation stripped. So everything rests at the state it will be in when that next drawing
-  // comes: while compaction runs, the galaxy collapsed into the hole (the finish redraws then);
-  // after the burst, the supernova over (the cleanup redraws then).
-  const restAt = nova.done == null ? Math.max(t, C) : end
-
-  for (const [name, sel, phases, css] of tracks) {
-    const k = novaTrack(name, phases, t, until, css)
-
-    out.css += `${k.css}${sel}{${css(phaseAt(phases, restAt))};${k.run}}`
-  }
-  // The hole, the flash and the shock ring sit on the galaxy's centre, over it and behind the Earth.
-  const [gx, gy] = FX.galaxy
-  const merged = (opPhases, sizePhases) => {
-    // Opacity and size change at different moments: track both on every breakpoint of either.
-    const marks = [...new Set([...opPhases, ...sizePhases].flatMap(([a, b]) => [a, b]))].sort((p, q) => p - q)
-    const phases = []
-
-    for (let i = 0; i < marks.length - 1; i++) {
-      const [a, b] = [marks[i], marks[i + 1]]
-
-      phases.push([a, b, (k) => ({ o: phaseAt(opPhases, a + (b - a) * k), s: phaseAt(sizePhases, a + (b - a) * k) })])
-    }
-    return phases
-  }
-  // The hole, the ring and the flash rest the same way (see restAt above); the animation
-  // overrides the rest state while it plays.
-  const draw = (name, opPhases, sizePhases, body) => {
-    const phases = merged(opPhases, sizePhases)
-    const k = novaTrack(name, phases, t, until, (v) => `opacity:${Math.round(v.o * 100) / 100};transform:scale(${r1(v.s * 100) / 100})`)
-    const rest = phaseAt(phases, restAt)
-
-    out.css += k.css
-    return `<g opacity="${Math.round(rest.o * 100) / 100}" transform="scale(${r1(rest.s * 100) / 100})" style="${k.run}">${body}</g>`
-  }
-
-  out.sky +=
-    `<g transform="translate(${gx} ${gy})">` +
-    '<defs><radialGradient id="nvg"><stop offset="0" stop-color="#ffffff"/><stop offset=".35" stop-color="#fff1c8" stop-opacity=".9"/>' +
-    '<stop offset=".7" stop-color="#ffb27a" stop-opacity=".35"/><stop offset="1" stop-color="#ff8ad0" stop-opacity="0"/></radialGradient></defs>' +
-    draw('nh', hole, holeSize, '<circle r="30" fill="#020208"/><circle r="36" fill="none" stroke="#8a6ad8" stroke-width="3" opacity=".6" class="lp"/>') +
-    draw('nr', ring, ringSize, '<circle r="40" fill="none" stroke="#ffe2b0" stroke-width="5" vector-effect="non-scaling-stroke"/>') +
-    draw('nf', flash, flashSize, '<circle r="40" fill="url(#nvg)"/>') +
-    '</g>'
+  return { phase: bursting ? 2 : 1, ago: r2(Math.min(150, Math.max(0, ago))), since: r2(bursting ? Math.min(20, Math.max(0, ago - burst)) : 0) }
 }
 
 // The effects for one drawing: CSS and SVG fragments for the scene's tokens.
 export function fxParts(act, now) {
   const out = { css: '', sky: '', earth: '', crew: '', rovers: '' }
 
-  drawNova(act, now, out)
   drawStars(act, now, out)
   drawRockets(act, now, out)
   drawCrew(act, now, out)

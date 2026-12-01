@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import type { EarthsetActivity } from '../types'
-import { DEMO, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, novaDone, novaEndsIn, novaStart, prune, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
+import { DEMO, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, novaClock, novaDone, novaEndsIn, novaStart, prune, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
 import { sceneSvg, snapPercent } from './earth.js'
 import { makeColors } from './make-colors.js'
 import { ALT } from './scenes.js'
@@ -102,6 +102,12 @@ async function sweepNovaLater($: EngineInterface): Promise<void> {
     void changeActivity($, (act, at) => prune(act, at))
   })
 }
+
+// The last scene drawn, what it was drawn from, and whether the supernova's shader was over it.
+// While the shader stays, a redraw that only moves the supernova on (compaction finishing) hands
+// back the very same scene, so the app keeps it running and only the shader's numbers change.
+// Adding or taking away the shader draws the scene afresh, from the clock as it is then.
+let lastScene: { key: string; source: string; nova: boolean } | undefined
 
 type LiveAgent = { id: string; kind: string; taskStatus: string }
 
@@ -361,6 +367,9 @@ export const register: Register = on => {
 
   // Drawn as a plain image; the scene's own CSS twinkles the stars and turns the galaxy.
   // It redraws only when a value it reads changes: after a request moves Earth, or a command.
+  // While the context window compacts, the scene is wrapped in a shader that draws the supernova
+  // over it on the GPU (hooks/nova.ts); with reduced motion, or if the app has stopped shaders,
+  // the scene shows as it is.
   on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
     if (e.props.plugin !== $.plugin.name || e.props.scene !== SCENE_NAME) {
       return next(e)
@@ -368,11 +377,26 @@ export const register: Register = on => {
     if (e.surface !== 'desktop' && e.surface !== 'mobile') {
       return next(e)
     }
-    const { Svg } = $.ui.resolve(e)
+    const { Shader, Svg } = $.ui.resolve(e)
     const pin = await read($, pinned)
     const percent = pin >= 0 ? pin : await read($, live)
-    const source = sceneSvg(percent, await $.clock.now(), await read($, activity))
+    const act = await read($, activity)
+    const now = await $.clock.now()
+    const nova = novaClock(act, now)
+    const key = JSON.stringify([percent, { ...act, nova: null }])
+    const same = nova !== null && lastScene?.nova === true && lastScene.key === key
+    const source = same && lastScene ? lastScene.source : sceneSvg(percent, now, act)
 
-    return <Svg source={source} alt={ALT} />
+    lastScene = { key, source, nova: nova !== null }
+    const scene = <Svg source={source} alt={ALT} />
+
+    if (!nova) {
+      return scene
+    }
+    return (
+      <Shader module="./nova.ts" values={nova}>
+        {scene}
+      </Shader>
+    )
   })
 }

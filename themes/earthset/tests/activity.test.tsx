@@ -9,6 +9,7 @@ import {
   gitLaunches,
   prune,
   reconcile,
+  novaClock,
   novaDone,
   novaEndsIn,
   novaStart,
@@ -173,40 +174,61 @@ test("a task's finish notice names the task and how it ended", () => {
   expect(taskNotice('hello')).toBe(null)
 })
 
-test('a compaction collapses the galaxy into a hole that waits, then it goes supernova and settles', () => {
+test('a compaction starts the supernova clock; it bursts when compaction finishes and is gone once settled', () => {
   const started = novaStart(emptyActivity(), T0)
-  // Collapsing: the galaxy shrinks and swirls toward its centre.
-  const collapsing = fxParts(started, T0 + 2000)
 
-  expect(collapsing.css).toMatch(/\.nv\{[^}]*animation:nv/)
-  expect(collapsing.css).toMatch(/\.sw\{[^}]*animation:nw/)
-  // Still compacting a minute later: the dark hole waits, the galaxy shrunk away.
-  const waiting = fxParts(started, T0 + 60_000)
-
-  expect(waiting.sky).toContain('fill="#020208"')
-  expect(waiting.css).toContain('@keyframes nh{0%{opacity:1;')
-  // Compaction finished: one bright flash and a shock ring burst out.
+  // Collapsing, then the hole waiting: phase 1, with the seconds since compaction started.
+  expect(novaClock(started, T0 + 2000)).toEqual({ phase: 1, ago: 2, since: 0 })
+  expect(novaClock(started, T0 + 60_000)).toEqual({ phase: 1, ago: 60, since: 0 })
+  // Compaction finished: phase 2, with the seconds since the burst began.
   const done = novaDone(started, T0 + 60_000)
-  const burst = fxParts(done, T0 + 60_300)
 
-  expect(burst.sky).toContain('url(#nvg)')
-  expect(burst.css).toContain('@keyframes nf{')
-  // One flash only: its opacity rises once and falls once.
-  const flash = burst.css.match(/@keyframes nf\{(.*?)\}\}/)?.[1] ?? ''
-  const ops = [...flash.matchAll(/opacity:([0-9.]+)/g)].map((m) => Number(m[1]))
-  const peak = ops.indexOf(Math.max(...ops))
-
-  expect(ops.slice(0, peak + 1).every((o, i, a) => i === 0 || o >= (a[i - 1] ?? 0))).toBe(true)
-  expect(ops.slice(peak).every((o, i, a) => i === 0 || o <= (a[i - 1] ?? 1))).toBe(true)
-  // Settled and gone once the spin has eased out.
-  expect(fxParts(done, T0 + 75_000).sky).toBe('')
+  expect(novaClock(done, T0 + 60_300)).toEqual({ phase: 2, ago: 60.3, since: 0.3 })
+  // Settled and gone 13 seconds after the burst.
+  expect(novaClock(done, T0 + 72_900)).not.toBe(null)
+  expect(novaClock(done, T0 + 73_000)).toBe(null)
   expect(prune(done, T0 + 75_000).nova).toBe(null)
+  expect(novaClock(emptyActivity(), T0)).toBe(null)
 })
 
-test("a compaction that never reports finishing still bursts after two minutes", () => {
+test('a compaction that finishes during the collapse bursts only once the collapse is over', () => {
+  const done = novaDone(novaStart(emptyActivity(), T0), T0 + 2000)
+
+  expect(novaClock(done, T0 + 3000)).toEqual({ phase: 2, ago: 3, since: 0 })
+  expect(novaClock(done, T0 + 7000)).toEqual({ phase: 2, ago: 7, since: 1 })
+})
+
+test('a compaction that never reports finishing still bursts after two minutes', () => {
   const started = novaStart(emptyActivity(), T0)
 
-  expect(fxParts(started, T0 + 121_000).sky).toContain('url(#nvg)')
+  expect(novaClock(started, T0 + 119_000)?.phase).toBe(1)
+  expect(novaClock(started, T0 + 121_000)).toEqual({ phase: 2, ago: 121, since: 1 })
+})
+
+test("the supernova's numbers stay inside the ranges the shader declares", () => {
+  const started = novaStart(emptyActivity(), T0)
+
+  for (const act of [started, novaDone(started, T0 + 2000), novaDone(started, T0 + 100_000)]) {
+    for (let t = T0; t < T0 + 140_000; t += 500) {
+      const n = novaClock(act, t)
+
+      if (n) {
+        expect(n.ago >= 0 && n.ago <= 150).toBe(true)
+        expect(n.since >= 0 && n.since <= 20).toBe(true)
+      }
+    }
+  }
+})
+
+test('the scene draws no supernova of its own: the shader draws it', () => {
+  const started = novaStart(emptyActivity(), T0)
+
+  for (const act of [started, novaDone(started, T0 + 10_000)]) {
+    const fx = fxParts(act, T0 + 10_300)
+
+    expect(fx.sky).toBe('')
+    expect(/@keyframes n[vwfrh]\{/.test(fx.css)).toBe(false)
+  }
 })
 
 test('no keyframe sets its own stepped timing, which stops Chrome playing the animation', () => {
@@ -228,79 +250,4 @@ test('the supernova knows when it is over, so the theme can redraw without it', 
   expect(novaEndsIn(novaDone(started, T0 + 10_000), T0 + 10_000)).toBe(13_000)
   // Finished during the collapse: the burst waits for the collapse to end at 6 s.
   expect(novaEndsIn(novaDone(started, T0 + 2000), T0 + 2000)).toBe(17_000)
-})
-
-test('the burst builds over seconds, not in a blink', () => {
-  const done = novaDone(novaStart(emptyActivity(), T0), T0 + 10_000)
-  const flash = fxParts(done, T0 + 10_000).css.match(/@keyframes nf\{(.*?)\}\}/)?.[1] ?? ''
-  // Find when the flash peaks: no earlier than 0.8 s into the run.
-  const frames = [...flash.matchAll(/([0-9.]+)%\{opacity:([0-9.]+)/g)].map((m) => [Number(m[1]), Number(m[2])])
-  const peak = frames.reduce((a, b) => ((b[1] ?? 0) > (a[1] ?? 0) ? b : a), [0, 0])
-  const run = (novaEndsIn(done, T0 + 10_000) ?? 0) / 1000
-
-  expect(((peak[0] ?? 0) / 100) * run).toBeGreaterThanOrEqual(0.8)
-  expect(peak[1]).toBeLessThanOrEqual(0.85)
-})
-
-test('each supernova drawing rests at the state the next drawing takes over in', () => {
-  const started = novaStart(emptyActivity(), T0)
-  const rests = (sky: string) => [...sky.matchAll(/<g opacity="([0-9.]+)" transform="scale\(/g)].map((m) => Number(m[1]))
-
-  // While compaction runs, the finish takes over with the galaxy collapsed into the hole:
-  // the galaxy rests shrunk away, the hole showing, the ring and the flash gone.
-  for (const t of [T0 + 1000, T0 + 30_000]) {
-    const fx = fxParts(started, t)
-
-    expect(fx.css).toContain('.nv{transform:scale(0.03);')
-    expect(rests(fx.sky)).toEqual([1, 0, 0])
-  }
-  // After the burst, the cleanup takes over with the supernova over: the galaxy rests at full
-  // size and everything else gone.
-  const burst = fxParts(novaDone(started, T0 + 10_000), T0 + 10_000)
-
-  expect(burst.css).toContain('.nv{transform:scale(1);')
-  expect(rests(burst.sky)).toEqual([0, 0, 0])
-})
-
-test('the swirl is one slow turn on the way in and one easing turn on the way out', () => {
-  const started = novaStart(emptyActivity(), T0)
-  const spiral = fxParts(started, T0).css.match(/@keyframes nw\{(.*?)\}\}/)?.[1] ?? ''
-  const angles = [...spiral.matchAll(/rotate\(([0-9.]+)deg\)/g)].map((m) => Number(m[1]))
-
-  // The way in ends at one full turn (the turn out, already set for the latest the burst could
-  // come, follows later in the same run).
-  const turnIn = angles.slice(0, angles.indexOf(360) + 1)
-
-  expect(turnIn.length).toBeGreaterThan(2)
-  // Eased: the first stretch turns far less than the fastest.
-  const turns = turnIn.slice(1).map((a, i) => a - (turnIn[i] ?? 0)).filter((d) => d > 0)
-
-  expect((turns[0] ?? 0) < Math.max(...turns) / 3).toBe(true)
-  // On the way out: from one full turn to two, fastest at the burst and slowing to a stop.
-  const out = fxParts(novaDone(started, T0 + 10_000), T0 + 10_000).css.match(/@keyframes nw\{(.*?)\}\}/)?.[1] ?? ''
-  const outAngles = [...out.matchAll(/rotate\(([0-9.]+)deg\)/g)].map((m) => Number(m[1]))
-  const outTurns = outAngles.slice(1).map((a, i) => a - (outAngles[i] ?? 0)).filter((d) => d > 0)
-
-  expect(outAngles[0]).toBe(360)
-  expect(outAngles[outAngles.length - 1]).toBe(720)
-  expect((outTurns[0] ?? 0) > (outTurns[outTurns.length - 1] ?? 0)).toBe(true)
-})
-
-test("the outward spin eases into the galaxy's own slow turn instead of stopping short", () => {
-  const done = novaDone(novaStart(emptyActivity(), T0), T0 + 10_000)
-  const out = fxParts(done, T0 + 10_000).css.match(/@keyframes nw\{(.*?)\}\}/)?.[1] ?? ''
-  const frames = [...out.matchAll(/([0-9.]+)%\{transform:rotate\(([0-9.]+)deg\)/g)].map((m) => [Number(m[1]), Number(m[2])])
-  const run = (novaEndsIn(done, T0 + 10_000) ?? 0) / 1000
-  const at = (sec: number) =>
-    frames.reduce((a, b) => (Math.abs(((b[0] ?? 0) / 100) * run - sec) < Math.abs(((a[0] ?? 0) / 100) * run - sec) ? b : a), [0, 0])
-  const [, a0] = at(0)
-  const [, a9] = at(9)
-  const [, a11] = at(11)
-  const [, a12] = at(12)
-
-  // One turn, mostly done by nine seconds as before.
-  expect((a9 ?? 0) - (a0 ?? 0)).toBeGreaterThan(300)
-  // Then it brakes evenly: still turning in the 9-11 s stretch, nearly still by the end.
-  expect((a11 ?? 0) - (a9 ?? 0)).toBeGreaterThan(5)
-  expect((a12 ?? 0) - (a11 ?? 0)).toBeLessThan((a11 ?? 0) - (a9 ?? 0))
 })

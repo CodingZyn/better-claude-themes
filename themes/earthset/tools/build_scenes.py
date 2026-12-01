@@ -275,13 +275,11 @@ GCORE_DEF = ('<radialGradient id="gcore"><stop offset="0" stop-color="#fbeccb" s
              '<stop offset="1" stop-color="#7a6fc8" stop-opacity="0"/></radialGradient>')
 
 HEAD = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid slice">'
-# The galaxy, layer by layer: placed; "nv" scales it in the screen's plane (a supernova's collapse
-# and burst when the context window compacts); tilted and squashed into its disc; "sw" swirls it
-# faster during a supernova; its angle now; and its own slow spin. "nv" and "sw" rest untouched.
-GAL_OPEN = (f'<g transform="translate({GAL_X} {GAL_Y})"><g class="nv">'
-            f'<g opacity=".8" transform="rotate({GAL_TILT}) scale(1 {GAL_SQUASH})"><g class="sw">'
+# The galaxy: placed, tilted and squashed into its disc, at its angle now, with its own slow spin.
+# A compaction's supernova is drawn over it by hooks/nova.ts, a shader, which warps this galaxy.
+GAL_OPEN = (f'<g opacity=".8" transform="translate({GAL_X} {GAL_Y}) rotate({GAL_TILT}) scale(1 {GAL_SQUASH})">'
             '<g transform="rotate(__GA__)"><g class="spin">')
-GAL_CLOSE = "</g></g></g></g></g></g>"
+GAL_CLOSE = "</g></g></g>"
 EARTH_OPEN = f'<g class="ew"><g transform="translate({EARTH_X} __EY__)">'
 
 

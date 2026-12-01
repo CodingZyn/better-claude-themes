@@ -37,7 +37,7 @@ It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.se
 | You send a message | A slow shooting star crosses the sky. |
 | Claude is working | The red light on the astronaut's backpack pulses. |
 | Claude asks you a question | The alien turns to you and waves until you answer. |
-| The conversation compacts its context window | The galaxy goes supernova. It spirals in over 6 seconds, one slow turn that eases to rest, into a dark hole with a violet ring that waits while compaction runs. When compaction finishes, it bursts in one bright flash and an expanding shock ring, and the galaxy grows back out over about 7 seconds, spinning one turn that starts briskly and brakes evenly to rest over 12 seconds, overshoots a little and settles into its slow turn. The burst builds over seconds rather than in a blink, since the app holds a backdrop still if it flashes or sweeps too fast; and when the supernova is over the theme redraws, so nothing of it is left behind. A subagent compacting sets off nothing; if compaction never reports finishing, the hole bursts after 2 minutes. |
+| The conversation compacts its context window | The galaxy goes supernova. It spirals in over 6 seconds, one slow turn that eases to rest, into a dark hole with a violet ring that waits while compaction runs. When compaction finishes, it bursts in one bright flash and an expanding shock ring, and the galaxy grows back out over about 7 seconds, spinning one turn that starts briskly and brakes evenly to rest over 12 seconds, overshoots a little and settles into its slow turn. The burst builds over seconds rather than in a blink, since the app stops anything that flashes too fast. The supernova is a GPU shader played over the scene (see below), so the scene itself never changes for it. A subagent compacting sets off nothing; if compaction never reports finishing, the hole bursts after 2 minutes. |
 
 An agent leaves when the session stops listing it as running. A background shell command leaves when Claude receives its finish notice or it is stopped; one never reported on leaves after three hours.
 
@@ -51,7 +51,15 @@ Every effect glides slowly in small steps on a 0.1-second tick. The backdrop red
 - **Galaxy:** one full turn every 10 minutes, gliding in a tiny step every 0.1 seconds. Set `GALAXY_TURN` in `tools/build_scenes.py` and `hooks/earth.js` to change it.
 - **Repaints:** every change falls on a shared 0.1-second tick, so the scene repaints at most ten times a second.
 - **No freezes:** the scene uses no `@media` rule except reduced motion, and no `shape-rendering`. Either one can freeze a desktop backdrop's animation.
-- **Reduced motion:** with it turned on in your system settings, the app removes all animation. The scene still draws complete.
+- **Reduced motion:** with it turned on in your system settings, the app removes all animation. The scene still draws complete, without the supernova.
+
+## The supernova on the GPU
+
+While the context window compacts, the theme wraps the scene in a shader, `hooks/nova.ts`, which the app runs on the graphics card. The shader reads the scene's own picture and redraws the galaxy's patch of sky through a shrink and a swirl, so the galaxy's stars and slow turn carry on inside it; it adds the dark hole, the flash and the shock ring on top. It keeps its own time from the moment it starts, so a redraw while it plays (compaction finishing) changes only its numbers, and the scene under it is handed back unchanged. Once the galaxy has settled the shader draws nothing, and the theme takes it away.
+
+- **Cost:** `claude plugin validate` reports that it runs on any GPU, at 30 frames a second, about 10 ms a frame on a weak GPU, and only while a supernova plays.
+- **When it doesn't show:** under reduced motion, on an app that plays no shaders, or after the app has stopped a shader for flashing or running slowly (it then turns shaders off for up to 5 minutes). The scene shows as it is.
+- **When compaction doesn't set it off:** a plugin in a higher tier can pass the compaction event on past the plugins you install. The app's built-in `cc-plugin-sec-default` does this in some setups, and then real compactions set off nothing. `/earthset nova` still plays it.
 
 ## Commands
 
@@ -92,7 +100,8 @@ To try changes from a local copy, start a session with `claude --plugin-dir <pat
 | `hooks/hooks.json` | Names the hooks module |
 | `hooks/register.tsx` | The mod: theme, Earth tracking, `/earthset` command, Backdrop drawing |
 | `hooks/earth.js` | Maps a percentage to the Earth's position and fills the SVG template |
-| `hooks/activity.js` | The session effects: rovers, rockets, shooting stars and the crew, as plain functions |
+| `hooks/activity.js` | The session effects: rovers, rockets, shooting stars and the crew, as plain functions, and the supernova's clock |
+| `hooks/nova.ts` | The supernova: a GPU shader the app plays over the scene while the context window compacts |
 | `hooks/scenes.js` | Generated. The scene's SVG template |
 | `hooks/make-colors.js` | The app's color helper, copied unchanged from the mod authoring kit |
 | `types/index.d.ts` | The session values the mod keeps (`live`, `pinned`, `activity`) |
