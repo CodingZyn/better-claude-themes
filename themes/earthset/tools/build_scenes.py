@@ -374,9 +374,10 @@ def pixel_scene():
     return "".join(out)
 
 
-# The Earth as seen in full daylight: lit from nearly behind the viewer, darker only toward the
-# limb. Night is a separate layer the hooks module sweeps across it (see earth_night).
-DAY_LIGHT = norm((0.28, -0.32, 0.9))
+# The Earth as seen in full daylight: lit from straight behind the viewer, so it darkens only in a
+# thin, even ring at the limb and never shows a crescent of its own. Night is a separate layer the
+# hooks module sweeps across it (see earth_night).
+DAY_LIGHT = (0.0, 0.0, 1.0)
 
 # One day/night cycle, in seconds; hooks/earth.js reads it from FX.
 NIGHT_CYCLE = 480
@@ -399,7 +400,7 @@ def earth_cells():
             if d2 <= 1:
                 nz = math.sqrt(1 - d2)
                 b = px * DAY_LIGHT[0] + py * DAY_LIGHT[1] + nz * DAY_LIGHT[2]
-                lvl = 3 if b > 0.62 else 2 if b > 0.3 else 1
+                lvl = 3 if b > 0.55 else 2 if b > 0.22 else 1
                 lat = math.asin(max(-1, min(1, -py)))
                 lon = math.atan2(px, nz) + 0.4
                 h = (math.sin(cx * 12.9898 + cy * 78.233) * 43758.5453) % 1
@@ -437,7 +438,7 @@ def pixel_earth():
             px, py = (cx + 0.5) / R, (cy + 0.5) / R
             d2 = px * px + py * py
             if 1 < d2 <= (1 + 1.2 / R) ** 2:
-                grid[(cx, cy)] = "#5b98ea" if px * DAY_LIGHT[0] + py * DAY_LIGHT[1] > -0.3 else "#3a68b8"
+                grid[(cx, cy)] = "#5b98ea"
             elif 1 < d2 <= (1 + 2.4 / R) ** 2:
                 glow[(cx, cy)] = "#3c6fc6"
     return f'<g opacity=".4">{grid_paths(glow)}</g>' + grid_paths(grid) + earth_night()
@@ -477,7 +478,7 @@ def earth_clouds():
 def earth_limb():
     """A faint dark ring at the Earth's edge, over the drifting clouds, so they round with it."""
     ring = {(cx, cy): "#0a1634" for (cx, cy), (_, _, lvl, _) in earth_cells().items() if lvl == 1}
-    return f'<g opacity=".35">{grid_paths(ring)}</g>'
+    return f'<g opacity=".22">{grid_paths(ring)}</g>'
 
 
 def earth_night():
