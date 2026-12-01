@@ -38,8 +38,9 @@ GAL_TILT, GAL_SQUASH = -18, 0.58
 ASTRO_X, ASTRO_BASE = 390, 838
 FLAG_X, FLAG_BASE = 610, 822
 # The lander stands on the flat ground behind the rover lanes (the nearest starts at 848),
-# so rovers drive past in front of it rather than through it.
-LANDER_X, LANDER_BASE = 1430, 845
+# so rovers drive past in front of it rather than through it. Its antennas stop one art pixel
+# below the ridge's light edge, so the ridge line runs unbroken above them.
+LANDER_X, LANDER_BASE = 1430, 850
 ALIEN_X = ASTRO_X - 80
 
 # A dark veil over the whole scene keeps white text easy to read.
@@ -668,7 +669,18 @@ def fx_data():
 
 # ---------------------------------------------------------------- output
 
+def check_lander():
+    """The lander must stand below the ridge's light edge, or it cuts a notch in the ridge line."""
+    top = (LANDER_BASE // P - len(LANDER)) * P
+    for c, ch in enumerate(LANDER[0]):
+        if ch != ".":
+            x = LANDER_X // P * P + c * P
+            if top < snap(ridge(x + P / 2)) + P:
+                raise SystemExit(f"the lander's top at x {x} covers the ridge's edge: lower LANDER_BASE")
+
+
 def main():
+    check_lander()
     svg = pixel_scene()
     print(f"scene: {len(svg):,} characters", file=sys.stderr)
     if len(svg) + 40 > 131072:
