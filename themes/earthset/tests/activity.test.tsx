@@ -299,3 +299,12 @@ test("the outward spin eases into the galaxy's own slow turn instead of stopping
   expect((a11 ?? 0) - (a9 ?? 0)).toBeGreaterThan(5)
   expect((a12 ?? 0) - (a11 ?? 0)).toBeLessThan((a11 ?? 0) - (a9 ?? 0))
 })
+
+test('the shock ring starts as a single point at the centre of the hole', () => {
+  const done = novaDone(novaStart(emptyActivity(), T0), T0 + 10_000)
+  const ring = fxParts(done, T0 + 10_000).css.match(/@keyframes nr\{(.*?)\}\}/)?.[1] ?? ''
+  const first = Number(ring.match(/^0%\{opacity:[0-9.]+;transform:scale\(([0-9.]+)\)/)?.[1])
+
+  // Its circle has a radius of 40, so it starts well under a unit across: a point.
+  expect(40 * first).toBeLessThan(1)
+})

@@ -431,7 +431,8 @@ function drawNova(act, now, out) {
   const flash = [[0, B, 0], [B, B + 1, (k) => 0.85 * smooth(k)], [B + 1, B + 4, (k) => 0.85 * (1 - smooth(k))], [B + 4, 1e9, 0]]
   const flashSize = [[0, B, 0.5], [B, B + 4, (k) => 0.5 + 6.5 * easeOut(k)], [B + 4, 1e9, 7]]
   const ring = [[0, B, 0], [B, B + 0.6, (k) => 0.75 * smooth(k)], [B + 0.6, B + 6, (k) => 0.75 * (1 - k)], [B + 6, 1e9, 0]]
-  const ringSize = [[0, B, 0.5], [B, B + 6, (k) => 0.5 + 15 * easeOut(k)], [B + 6, 1e9, 15.5]]
+  // The shock ring starts as a single point at the hole's centre and races out from there.
+  const ringSize = [[0, B, 0.01], [B, B + 6, (k) => 0.01 + 15.49 * easeOut(k)], [B + 6, 1e9, 15.5]]
   const tracks = [
     ['nv', '.nv', scale, (v) => `transform:scale(${r1(v * 1000) / 1000})`],
     ['nw', '.sw', swirl, (v) => `transform:rotate(${r1(v)}deg)`],
