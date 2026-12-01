@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import type { EarthsetActivity } from '../types'
-import { DEMO, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, reconcile, setCrew, spawnAgent } from './activity.js'
+import { DEMO, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, reconcile, setCrew, spawnAgent, taskNotice } from './activity.js'
 import { sceneSvg, snapPercent } from './earth.js'
 import { makeColors } from './make-colors.js'
 import { ALT } from './scenes.js'
@@ -14,7 +14,7 @@ const live = atom({ plugin: 'earthset', key: 'live' } as const, 0)
 const pinned = atom({ plugin: 'earthset', key: 'pinned' } as const, -1)
 // What the scene shows of the session: rovers, rockets, shooting stars and the crew.
 // The tag changes with the value's fields, so a value an earlier version stored is declined.
-const activity = atom({ plugin: 'earthset', key: 'activity' } as const, emptyActivity(), { shape: 'activity-2' })
+const activity = atom({ plugin: 'earthset', key: 'activity' } as const, emptyActivity(), { shape: 'activity-3' })
 
 // Deep navy with a violet lean, dark only, so text stays clear over the night sky.
 // The app draws the scene across the whole window but paints its side panels solid with
@@ -129,15 +129,14 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // A subagent starts: its rover rolls in and parks, or waits for a free lane.
-  // A background agent gets the gold crawler, a regular one the white rover.
+  // A subagent starts, in the background or not: its white rover rolls in and parks, or waits
+  // for a free lane.
   on('agent.spawn', async ($, e, next) => {
     const result = await next(e)
     const id = 'agentId' in result ? result.agentId : undefined
-    const background = e.background
 
     if (typeof id === 'string') {
-      await changeActivity($, (act, now) => spawnAgent(act, id, now, background))
+      await changeActivity($, (act, now) => spawnAgent(act, id, now))
     }
 
     return result
@@ -155,9 +154,18 @@ export const register: Register = on => {
   })
 
   // You send a message: a slow shooting star crosses the sky.
+  // A background task's finish notice reaches Claude: its rover drives off.
   on('prompt.submit', async ($, e, next) => {
     const result = await next(e)
     const kind = e.origin.kind
+
+    if (kind === 'task-notification') {
+      const notice = taskNotice(e.text)
+
+      if (notice) {
+        await changeActivity($, (act, now) => agentEnded(act, notice.id, now, notice.failed))
+      }
+    }
 
     if (e.isMeta !== true && e.command === undefined && (kind === 'composer' || kind === 'bridge' || kind === 'sdk')) {
       await changeActivity($, (act, now) => addStar(act, now))
@@ -177,6 +185,22 @@ export const register: Register = on => {
 
     if (asks) {
       await changeActivity($, (act) => setCrew(act, 'working'))
+    }
+    // A shell command that runs in the background, started so or moved there: its gold crawler
+    // rolls in. Stopping a background task sends its rover off.
+    const output: unknown = 'result' in result ? result.result : undefined
+    const taskId = typeof output === 'object' && output !== null && 'backgroundTaskId' in output ? output.backgroundTaskId : undefined
+
+    if (e.tool === 'Bash' && typeof taskId === 'string') {
+      await changeActivity($, (act, now) => spawnAgent(act, taskId, now, true))
+    }
+    if (e.tool === 'TaskStop') {
+      const input: Record<string, unknown> = { ...e }
+      const stopped = input.task_id ?? input.shell_id
+
+      if (typeof stopped === 'string') {
+        await changeActivity($, (act, now) => agentEnded(act, stopped, now, true))
+      }
     }
     // A git commit or push that worked: a rocket leaves the Earth.
     if (e.tool === 'Bash' && result.isError !== true && !('deny' in result && result.deny)) {
@@ -228,19 +252,19 @@ export const register: Register = on => {
     const arg = e.args.trim().toLowerCase().replace(/%$/, '')
 
     // Plays every session effect once, so each can be checked without waiting for it to happen:
-    // a regular and a background rover, both rockets, a shooting star, the alien waving, then the
-    // helmet light, then the rovers driving off.
+    // an agent's rover and a shell command's crawler, both rockets, a shooting star, the alien
+    // waving, then the helmet light, then the rovers driving off.
     if (arg === 'demo') {
       await changeActivity($, (act, now) =>
-        setCrew(addStar(addRocket(addRocket(spawnAgent(spawnAgent(act, DEMO.regular, now, false), DEMO.background, now, true), 'commit', now), 'push', now), now), 'waiting'),
+        setCrew(addStar(addRocket(addRocket(spawnAgent(spawnAgent(act, DEMO.agent, now, false), DEMO.shell, now, true), 'commit', now), 'push', now), now), 'waiting'),
       )
       $.clock.after(20_000, () => void changeActivity($, (act) => setCrew(act, 'working')))
       $.clock.after(40_000, () => void changeActivity($, (act) => setCrew(act, 'idle')))
-      $.clock.after(60_000, () => void changeActivity($, (act, now) => agentEnded(agentEnded(act, DEMO.regular, now), DEMO.background, now)))
+      $.clock.after(60_000, () => void changeActivity($, (act, now) => agentEnded(agentEnded(act, DEMO.agent, now), DEMO.shell, now)))
 
       return {
         text:
-          'Earthset demo: a white rover (regular subagent) and a gold crawler (background agent) roll in and park, ' +
+          'Earthset demo: a white rover (a subagent) and a gold crawler (a background shell command) roll in and park, ' +
           'a commit rocket and a push rocket leave the Earth, and a shooting star crosses. The alien waves for 20 seconds, ' +
           'then the helmet light pulses for 20, and after a minute both rovers drive off.',
       }

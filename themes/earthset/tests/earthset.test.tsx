@@ -38,7 +38,7 @@ function engine(on: any, percent: { value: number | undefined }, themes: unknown
   on('agent.list', () => ({ value: agents }))
   on('agent.spawn', () => ({ model: 'test-model', agentId: 'agent-1' }))
   on('prompt.submit', (_: unknown, e: any) => ({ text: e.text }))
-  on('tool.call', () => ({ result: {} }))
+  on('tool.call', (_: unknown, e: any) => ({ result: e.run_in_background ? { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'shell-9' } : {} }))
   on('clock.after', () => ({ value: { cancel: () => {} } }))
 }
 
@@ -212,11 +212,44 @@ test('/earthset demo shows both rover styles, both rockets, a star and the alien
   const reply: any = await $.command.run({ command: 'earthset', args: 'demo' } as any)
   const svg = await drawn($)
 
-  expect(String(reply.text)).toContain('gold crawler')
+  expect(String(reply.text)).toContain('gold crawler (a background shell command)')
   expect(svg).toContain(FX.rover)
   expect(svg).toContain(FX.bgRover)
   expect(svg).toContain(FX.commitRocket)
   expect(svg).toContain(FX.pushRocket)
   expect(svg).toContain('rotate(18)')
   expect(svg).toContain('.alien{display:none}')
+})
+
+test('a background shell command gets a gold crawler that leaves on its finish notice', async ($, on) => {
+  agents = []
+  engine(on, { value: 10 }, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.tool.call({ tool: 'Bash', command: 'sleep 90', run_in_background: true } as any)
+  const parked = await drawn($)
+
+  expect(parked).toContain(FX.bgRover)
+  expect(parked.includes(FX.rover)).toBe(false)
+
+  await $.prompt.submit({
+    text: '<task-notification>\n<task-id>shell-9</task-id>\n<status>completed</status>\n</task-notification>',
+    origin: { kind: 'task-notification' },
+    args: '',
+    isMeta: true,
+  } as any)
+  const leaving = await drawn($)
+
+  expect(leaving).toContain(`${FX.track[3]}px`)
+  expect(leaving).toContain('#eef2ff')
+})
+
+test('stopping a background task sends its crawler off with a red light', async ($, on) => {
+  agents = []
+  engine(on, { value: 10 }, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'npm run dev', run_in_background: true } as any)
+  await $.tool.call({ tool: 'TaskStop', task_id: 'shell-9' } as any)
+
+  expect(await drawn($)).toContain('#ff5a5a')
 })

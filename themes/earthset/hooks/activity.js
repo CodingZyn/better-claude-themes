@@ -1,8 +1,8 @@
 // Live session effects for Earthset, as plain functions of a state value and the clock:
-// - a rover for each subagent, at most three on screen: it rolls in from the left, parks while
-//   its agent runs, and drives off the right edge when the agent finishes, fails or goes away.
-//   A regular subagent's rover is white with a blue solar panel; a background agent's is a gold
-//   cargo crawler on treads with a dish;
+// - a rover for each subagent and each background shell command, at most three on screen: it
+//   rolls in from the left, parks while its task runs, and drives off the right edge when the
+//   task finishes, fails or goes away. An agent's rover is white with a blue solar panel; a
+//   background shell command's is a gold cargo crawler on treads with a dish;
 // - a rocket leaving the Earth for each git commit (small, white and red) and push (long,
 //   silver-blue with a cool flame);
 // - a slow shooting star for each message you send;
@@ -69,13 +69,14 @@ export function prune(act, now) {
   }
 }
 
-// A subagent starts: its rover rolls in to its lane's parking spot, or waits for a free lane.
-export function spawnAgent(act, id, now, background = false) {
+// A task starts, an agent or a background shell command: its rover rolls in to its lane's
+// parking spot, or waits for a free lane.
+export function spawnAgent(act, id, now, shell = false) {
   act = prune(act, now)
   if (act.agents.some((a) => a.id === id)) {
     return act
   }
-  let agent = { id, bg: background, lane: freeLane(act.agents), status: 'running', move: null }
+  let agent = { id, shell, at: now, lane: freeLane(act.agents), status: 'running', move: null }
 
   if (agent.lane >= 0) {
     agent = moveTo(agent, FX.parks[agent.lane], now, SPEED.enter)
@@ -109,16 +110,26 @@ export function agentEnded(act, id, now, failed = false) {
   return prune({ ...act, agents }, now)
 }
 
-// Rovers `/earthset demo` makes up; the session never lists their agents.
-export const DEMO = { regular: 'demo-regular', background: 'demo-background' }
-const isDemo = (id) => id === DEMO.regular || id === DEMO.background
+// Rovers `/earthset demo` makes up; the session never lists them.
+export const DEMO = { agent: 'demo-agent', shell: 'demo-shell' }
+const isDemo = (id) => id === DEMO.agent || id === DEMO.shell
 
-// Agents the session no longer lists, or lists as finished, leave too.
+// A background shell command the session never says ended still leaves after this long.
+const SHELL_MAX_MS = 3 * 60 * 60 * 1000
+
+// Agents the session no longer lists, or lists as finished, leave too. Background shell commands
+// aren't in that list: they leave when their finish notice arrives or they are stopped.
 export function reconcile(act, live, now) {
   let next = act
 
   for (const a of act.agents) {
     if (a.status !== 'running' || isDemo(a.id)) {
+      continue
+    }
+    if (a.shell) {
+      if (now - (a.at ?? now) > SHELL_MAX_MS) {
+        next = agentEnded(next, a.id, now)
+      }
       continue
     }
     const info = live.find((l) => l.id === a.id)
@@ -144,6 +155,18 @@ export function addStar(act, now) {
 
 export function setCrew(act, crew) {
   return act.crew === crew ? act : { ...act, crew }
+}
+
+// A background task's finish notice, as Claude receives it: the task's id and how it ended.
+export function taskNotice(text) {
+  const notice = String(text ?? '')
+  const id = notice.match(/<task-id>\s*([^<\s]+)\s*<\/task-id>/)?.[1]
+  const status = notice.match(/<status>\s*([^<\s]+)\s*<\/status>/)?.[1]?.toLowerCase()
+
+  if (!id || !status || status === 'running' || status === 'pending') {
+    return null
+  }
+  return { id, failed: status !== 'completed' }
 }
 
 // Which git command a shell command runs, if any: a commit, a push, or both.
@@ -192,7 +215,7 @@ function drawRovers(act, now, out) {
     const m = a.move
     const xAt = (t) => r1(m.from + (m.to - m.from) * smooth(t))
     const glide = rest(`rv${i++}`, m.dur, (now - m.at) / 1000, 8, (t) => `transform:translate(${xAt(t)}px,${y}px)`)
-    const [lx, ly] = a.bg ? FX.bgRoverLight : FX.roverLight
+    const [lx, ly] = a.shell ? FX.bgRoverLight : FX.roverLight
     const light = a.status === 'failed' ? '#ff5a5a' : a.status === 'done' ? '#eef2ff' : '#7dff9a'
     const blink = a.status === 'done' ? '' : ' class="lp"'
 
@@ -200,7 +223,7 @@ function drawRovers(act, now, out) {
       out.css += glide.css
     }
     out.rovers += `<g transform="translate(${r1(posAt(m, now))} ${y})"${glide ? ` style="${glide.style}"` : ''}>` +
-      `${a.bg ? FX.bgRover : FX.rover}<rect x="${lx}" y="${ly}" width="5" height="5" fill="${light}"${blink}/></g>`
+      `${a.shell ? FX.bgRover : FX.rover}<rect x="${lx}" y="${ly}" width="5" height="5" fill="${light}"${blink}/></g>`
   }
   // Agents waiting for a free lane: the lander's beacon glows amber.
   if (act.agents.some((a) => a.lane < 0 && a.status === 'running')) {

@@ -28,13 +28,17 @@ It is a Claude Code **mod**: a plugin with a hooks module that calls `$.theme.se
 
 | What happens | What you see |
 | --- | --- |
-| A subagent starts | A rover rolls in from the left and parks, its green light pulsing. A regular subagent (Claude waits for its answer) gets a white rover with a blue solar panel; a background agent gets a gold cargo crawler on treads with a satellite dish. At most three are on screen; more wait in the lander, whose beacon glows amber. |
-| The subagent finishes, fails or goes away | Its rover drives off the right edge and is gone. Its light turns white when done, red when it failed or was stopped. A waiting rover takes its lane. |
+| A subagent starts | A white rover with a blue solar panel rolls in from the left and parks, its green light pulsing. |
+| A shell command runs in the background | A gold cargo crawler on treads, with a satellite dish, rolls in and parks. This covers commands started in the background, ones you move there with Ctrl+B, and ones moved there because they ran long. |
+| Either finishes, fails or is stopped | Its rover drives off the right edge and is gone. Its light turns white when done, red when it failed or was stopped. A waiting rover takes its lane. |
+| More than three are running | At most three rovers are on screen; the rest wait in the lander, whose beacon glows amber. |
 | A git commit works | A small white rocket with red fins leaves the Earth. |
 | A git push works | A longer silver-blue rocket with a cool blue flame and a trail leaves the Earth. |
 | You send a message | A slow shooting star crosses the sky. |
 | Claude is working | The astronaut's helmet light pulses gently. |
 | Claude asks you a question | The alien turns to you and waves until you answer. |
+
+An agent leaves when the session stops listing it as running. A background shell command leaves when Claude receives its finish notice or it is stopped; one never reported on leaves after three hours.
 
 Every effect glides slowly in small steps on a 0.1-second tick. The backdrop redraws only when something on screen changes: an agent starting or ending, a rocket, a star, or the crew. Each one-shot motion (a rover's drive, a rocket, a star) is drawn from wherever it is at that moment, over what is left of it, and the galaxy starts each drawing at its current angle, so a redraw never sends anything back.
 
@@ -53,7 +57,7 @@ Type these at the Code tab prompt:
 | Command | What it does |
 | --- | --- |
 | `/earthset` | Shows the current state and the command list |
-| `/earthset demo` | Plays every session effect once: both rover styles, both rockets, a shooting star, the alien waving, the helmet light, and the rovers driving off after a minute |
+| `/earthset demo` | Plays every session effect once: an agent's rover and a shell command's crawler, both rockets, a shooting star, the alien waving, the helmet light, and the rovers driving off after a minute |
 | `/earthset 85` | Pins Earth at 85 % (or any 0–100) to preview how it looks |
 | `/earthset live` | Follows the context window again |
 | `/earthset off` | Removes the theme now. It stays off in new sessions until `/earthset on` |

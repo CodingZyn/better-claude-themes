@@ -11,6 +11,7 @@ import {
   reconcile,
   setCrew,
   spawnAgent,
+  taskNotice,
 } from '../hooks/activity.js'
 import { FX } from '../hooks/scenes.js'
 
@@ -45,8 +46,8 @@ test('a rover rolls in to its parking spot and stays there while its agent runs'
   expect(parked.includes('animation:rv')).toBe(false)
 })
 
-test('background agents get the gold crawler, regular ones the white rover', () => {
-  const act = spawnAgent(spawnAgent(emptyActivity(), 'fg', T0, false), 'bg', T0, true)
+test('agents get the white rover, background shell commands the gold crawler', () => {
+  const act = spawnAgent(spawnAgent(emptyActivity(), 'agent', T0, false), 'shell', T0, true)
   const svg = fxParts(act, T0 + 1000).rovers
 
   expect(svg.split(FX.rover).length - 1).toBe(1)
@@ -146,7 +147,24 @@ test('every effect moves slowly and in steps of 0.1 s or more', () => {
 })
 
 test('demo rovers stay until the demo ends them, whatever the session lists', () => {
-  const act = spawnAgent(spawnAgent(emptyActivity(), 'demo-regular', T0, false), 'demo-background', T0, true)
+  const act = spawnAgent(spawnAgent(emptyActivity(), 'demo-agent', T0, false), 'demo-shell', T0, true)
 
   expect(reconcile(act, [], T0 + 5000).agents.every((a) => a.status === 'running')).toBe(true)
+})
+
+test('a background shell command stays until its notice, however the agent list looks', () => {
+  const act = spawnAgent(emptyActivity(), 'b7x2', T0, true)
+
+  expect(reconcile(act, [], T0 + 60_000).agents[0]?.status).toBe('running')
+  // One the session never reports on still leaves after three hours.
+  expect(reconcile(act, [], T0 + 3 * 60 * 60 * 1000 + 1).agents[0]?.status).toBe('done')
+})
+
+test("a task's finish notice names the task and how it ended", () => {
+  const done = '<task-notification>\n<task-id>b7x2</task-id>\n<status>completed</status>\n</task-notification>'
+  const failed = '<task-notification><task-id>a1</task-id><status>failed</status></task-notification>'
+
+  expect(taskNotice(done)).toEqual({ id: 'b7x2', failed: false })
+  expect(taskNotice(failed)).toEqual({ id: 'a1', failed: true })
+  expect(taskNotice('hello')).toBe(null)
 })

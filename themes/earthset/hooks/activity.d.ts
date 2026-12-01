@@ -1,11 +1,13 @@
 import type { EarthsetActivity } from '../types'
 
 export declare const LIMITS: { lanes: number; rockets: number; stars: number }
-/** The made-up agents `/earthset demo` shows. */
-export declare const DEMO: { regular: string; background: string }
+/** The made-up tasks `/earthset demo` shows. */
+export declare const DEMO: { agent: string; shell: string }
 export declare function emptyActivity(): EarthsetActivity
 export declare function prune(act: EarthsetActivity, now: number): EarthsetActivity
-export declare function spawnAgent(act: EarthsetActivity, id: string, now: number, background?: boolean): EarthsetActivity
+export declare function spawnAgent(act: EarthsetActivity, id: string, now: number, shell?: boolean): EarthsetActivity
+/** A background task's finish notice: its id and whether it failed, or null for any other text. */
+export declare function taskNotice(text: unknown): { id: string; failed: boolean } | null
 export declare function agentEnded(act: EarthsetActivity, id: string, now: number, failed?: boolean): EarthsetActivity
 export declare function reconcile(
   act: EarthsetActivity,

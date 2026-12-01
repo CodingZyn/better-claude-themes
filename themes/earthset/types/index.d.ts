@@ -1,10 +1,14 @@
 /** A percentage pinned with `/earthset <0-100>`, or -1 to follow the context window. */
 export type EarthsetPin = number
 
-/** One subagent's rover: `lane` -1 while it waits for a free lane; `bg` for a background agent. */
+/**
+ * One task's rover: a subagent's, or with `shell` a background shell command's. `lane` is -1
+ * while it waits for a free lane; `at` is when the task started, in epoch milliseconds.
+ */
 export type EarthsetRover = {
   id: string
-  bg: boolean
+  shell: boolean
+  at: number
   lane: number
   status: 'running' | 'done' | 'failed'
   /** The rover's latest glide, in viewBox units and epoch milliseconds; null before it enters. */
