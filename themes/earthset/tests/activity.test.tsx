@@ -144,3 +144,9 @@ test('every effect moves slowly and in steps of 0.1 s or more', () => {
     expect(Number(m[1]) / Number(m[2])).toBeGreaterThanOrEqual(0.09)
   }
 })
+
+test('demo rovers stay until the demo ends them, whatever the session lists', () => {
+  const act = spawnAgent(spawnAgent(emptyActivity(), 'demo-regular', T0, false), 'demo-background', T0, true)
+
+  expect(reconcile(act, [], T0 + 5000).agents.every((a) => a.status === 'running')).toBe(true)
+})

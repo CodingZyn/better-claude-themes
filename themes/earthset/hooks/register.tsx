@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import type { EarthsetActivity } from '../types'
-import { addRocket, addStar, agentEnded, emptyActivity, gitLaunches, reconcile, setCrew, spawnAgent } from './activity.js'
+import { DEMO, addRocket, addStar, agentEnded, emptyActivity, gitLaunches, reconcile, setCrew, spawnAgent } from './activity.js'
 import { sceneSvg, snapPercent } from './earth.js'
 import { makeColors } from './make-colors.js'
 import { ALT } from './scenes.js'
@@ -47,7 +47,7 @@ const LOOK: ThemeSetArgs = {
 }
 
 const HELP =
-  'Earthset commands: /earthset off, /earthset on, /earthset 0-100 (pin Earth to a percentage to preview), /earthset live (follow the context window again).'
+  'Earthset commands: /earthset demo (play every effect once), /earthset off, /earthset on, /earthset 0-100 (pin Earth to a percentage to preview), /earthset live (follow the context window again).'
 
 async function isOn($: EngineInterface): Promise<boolean> {
   return (await $.store.get('isOn')) !== false
@@ -111,7 +111,7 @@ export const register: Register = on => {
     await $.command.register({
       name: 'earthset',
       description: 'Earthset theme: turn it off or on, or preview Earth at a percentage',
-      argumentHint: 'off | on | live | 0-100',
+      argumentHint: 'demo | off | on | live | 0-100',
     })
     // An earlier version kept a style choice here; there is one style now.
     await $.store.delete('style')
@@ -227,6 +227,24 @@ export const register: Register = on => {
   on('command.run', { command: 'earthset' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase().replace(/%$/, '')
 
+    // Plays every session effect once, so each can be checked without waiting for it to happen:
+    // a regular and a background rover, both rockets, a shooting star, the alien waving, then the
+    // helmet light, then the rovers driving off.
+    if (arg === 'demo') {
+      await changeActivity($, (act, now) =>
+        setCrew(addStar(addRocket(addRocket(spawnAgent(spawnAgent(act, DEMO.regular, now, false), DEMO.background, now, true), 'commit', now), 'push', now), now), 'waiting'),
+      )
+      $.clock.after(20_000, () => void changeActivity($, (act) => setCrew(act, 'working')))
+      $.clock.after(40_000, () => void changeActivity($, (act) => setCrew(act, 'idle')))
+      $.clock.after(60_000, () => void changeActivity($, (act, now) => agentEnded(agentEnded(act, DEMO.regular, now), DEMO.background, now)))
+
+      return {
+        text:
+          'Earthset demo: a white rover (regular subagent) and a gold crawler (background agent) roll in and park, ' +
+          'a commit rocket and a push rocket leave the Earth, and a shooting star crosses. The alien waves for 20 seconds, ' +
+          'then the helmet light pulses for 20, and after a minute both rovers drive off.',
+      }
+    }
     if (arg === 'off') {
       await $.store.set('isOn', false)
       await $.theme.clear()

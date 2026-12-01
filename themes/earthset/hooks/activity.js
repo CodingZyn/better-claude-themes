@@ -109,12 +109,16 @@ export function agentEnded(act, id, now, failed = false) {
   return prune({ ...act, agents }, now)
 }
 
+// Rovers `/earthset demo` makes up; the session never lists their agents.
+export const DEMO = { regular: 'demo-regular', background: 'demo-background' }
+const isDemo = (id) => id === DEMO.regular || id === DEMO.background
+
 // Agents the session no longer lists, or lists as finished, leave too.
 export function reconcile(act, live, now) {
   let next = act
 
   for (const a of act.agents) {
-    if (a.status !== 'running') {
+    if (a.status !== 'running' || isDemo(a.id)) {
       continue
     }
     const info = live.find((l) => l.id === a.id)

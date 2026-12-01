@@ -53,6 +53,7 @@ Type these at the Code tab prompt:
 | Command | What it does |
 | --- | --- |
 | `/earthset` | Shows the current state and the command list |
+| `/earthset demo` | Plays every session effect once: both rover styles, both rockets, a shooting star, the alien waving, the helmet light, and the rovers driving off after a minute |
 | `/earthset 85` | Pins Earth at 85 % (or any 0–100) to preview how it looks |
 | `/earthset live` | Follows the context window again |
 | `/earthset off` | Removes the theme now. It stays off in new sessions until `/earthset on` |

@@ -203,3 +203,20 @@ test('a git commit launches a rocket, a message a shooting star, and work lights
   await $.turn.start({ turnId: 't1', text: 'go' } as any)
   expect(await drawn($)).toContain('#bff0ff')
 })
+
+test('/earthset demo shows both rover styles, both rockets, a star and the alien waving', async ($, on) => {
+  agents = []
+  engine(on, { value: 10 }, [])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const reply: any = await $.command.run({ command: 'earthset', args: 'demo' } as any)
+  const svg = await drawn($)
+
+  expect(String(reply.text)).toContain('gold crawler')
+  expect(svg).toContain(FX.rover)
+  expect(svg).toContain(FX.bgRover)
+  expect(svg).toContain(FX.commitRocket)
+  expect(svg).toContain(FX.pushRocket)
+  expect(svg).toContain('rotate(18)')
+  expect(svg).toContain('.alien{display:none}')
+})

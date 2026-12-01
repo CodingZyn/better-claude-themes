@@ -1,6 +1,8 @@
 import type { EarthsetActivity } from '../types'
 
 export declare const LIMITS: { lanes: number; rockets: number; stars: number }
+/** The made-up agents `/earthset demo` shows. */
+export declare const DEMO: { regular: string; background: string }
 export declare function emptyActivity(): EarthsetActivity
 export declare function prune(act: EarthsetActivity, now: number): EarthsetActivity
 export declare function spawnAgent(act: EarthsetActivity, id: string, now: number, background?: boolean): EarthsetActivity
