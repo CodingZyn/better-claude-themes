@@ -1,0 +1,16 @@
+{
+  "name": "earthset",
+  "version": "1.0.0",
+  "description": "Watch Earth sink as your context fills. Rovers track jobs, the lander shows fuel and a little green alien waves when Claude needs you.",
+  "author": {
+    "name": "CodingZyn",
+    "url": "https://github.com/CodingZyn"
+  },
+  "homepage": "https://github.com/CodingZyn/better-claude-themes",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "keywords": [
+    "theme",
+    "backdrop"
+  ]
+}
