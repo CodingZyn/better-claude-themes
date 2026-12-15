@@ -1,0 +1,17 @@
+{
+  "name": "better-claude-themes",
+  "owner": { "name": "CodingZyn" },
+  "description": "Claude themes that actually show you stuff. Watch your context fill, see what’s running and keep an eye on your usage in Claude Desktop.",
+  "plugins": [
+    {
+      "name": "earthset",
+      "source": "./themes/earthset",
+      "description": "Watch Earth sink as your context fills. Rovers track jobs, the lander shows fuel and a little green alien waves when Claude needs you."
+    },
+    {
+      "name": "vaporware-desktop",
+      "source": "./themes/vaporware-desktop",
+      "description": "A ’90s desktop where the Copying bar tracks context, Paint turns usage into a sunset and Notepad ticks off tasks. Adapted from ClaudeFolio."
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "vaporware-desktop",
+  "version": "1.0.0",
+  "description": "A ’90s desktop where the Copying bar tracks context, Paint turns usage into a sunset and Notepad ticks off tasks. Adapted from ClaudeFolio.",
+  "author": {
+    "name": "CodingZyn",
+    "url": "https://github.com/CodingZyn"
+  },
+  "homepage": "https://github.com/CodingZyn/better-claude-themes",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "keywords": [
+    "theme",
+    "backdrop"
+  ]
+}
